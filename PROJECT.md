@@ -347,6 +347,383 @@ Week 1 is being delivered as thin vertical slices, not one horizontal sweep.
   alternative path to the 0.80 bar but is not on the week-5 critical path —
   surface-stitching is.
 
+### Week 4 status — Slice F1: SSVI surface lands, calendar-arb-free by construction
+
+- **F1 landed: power-law SSVI calibration on one day.** New module
+  [src/volsurface/fit/ssvi.py](src/volsurface/fit/ssvi.py)
+  (`SsviParams`, `ssvi_phi`, `ssvi_w`, `_isotonic_pav`, `_seed_theta_from_slices`,
+  `calibrate_ssvi`, CLI). Three globals `(ρ, η, γ)` fit by L-BFGS-B on the
+  unconstrained reparametrisation `ρ = tanh(z_ρ)`, `η = softplus(z_η)`,
+  `γ = sigmoid(z_γ)` (5-seed multistart) against a vega-spread-weighted L2 loss
+  on `w`-residuals across every chain quote in
+  [ADR 0004](docs/adr/0004_pca_grid.md)'s PCA grid range `T ∈ [30/365, 730/365]`.
+  ATM total variance `θ_T` held fixed at the isotonised seed
+  ([ADR 0003 §"Calibration mechanics"](docs/adr/0003_fitting_strategy.md)):
+  raw-SVI ATM value per slice, σ-pegging guard (σ ≤ 1.02·σ_min ⇒ linear
+  interpolation in T between nearest reliable tenors + `theta_quality = "unreliable"`),
+  hand-rolled PAV monotonisation. Tests:
+  [tests/test_fit_ssvi.py](tests/test_fit_ssvi.py) — 8 cases passing: synthetic
+  round-trip recovers `(ρ, η, γ)` to 1e-3 over 6 maturities, `ssvi_phi`
+  strictly decreasing in θ across the (η, γ) grid, calendar-arb-free
+  `w(k, T_a) ≤ w(k, T_b)` holds strictly on the round-trip surface,
+  seed-quality guard replaces a pegged slice's θ with the exact linear-interp
+  value and flags `"unreliable"`, reparametrisation invariants
+  `ρ ∈ (−1,1) ∧ η > 0 ∧ γ ∈ (0,1)` hold across the practical z-range,
+  `ssvi_w` matches the GJ14 closed-form pointwise, PAV produces a
+  non-decreasing θ and preserves mass on already-monotone input. Total
+  fit-tests suite: 25 (E1) + 12 (E2) + 8 (F1) = 45 passing.
+
+  **Real-data run on SPX 2024-12-31** (chain_iv_v2 + svi_day_2024-12-31 → 33
+  slices in `T ∈ [30/365, 730/365]`, 6 783 quotes; also surfaces all 49
+  maturities for the θ-term-structure):
+
+  | quantity | value |
+  |---|---|
+  | ρ | −0.6528 |
+  | η | 0.8715 |
+  | γ | 0.5724 |
+  | η·(1+|ρ|) | **1.4404** (Theorem-4.1 sufficient bound ≤ 2.00 ⇒ **PASS**) |
+  | n_maturities | 49 |
+  | n_strikes_used | 6 783 |
+  | fit time | 0.64 s |
+  | θ-quality unreliable | 3 / 49 (2025-03-31, 2025-04-17, 2025-05-16 — the σ-pegged slices from E2) |
+
+  **SSVI vs raw SVI body/wing comparison** (both vega-pooled on the same chain
+  quotes — apples-to-apples; weights are the ADR-0006 vega_spread series shared
+  by both columns):
+
+  | metric (σ-fraction) | SSVI | raw SVI | ratio |
+  |---|---|---|---|
+  | body RMSE (\|k\| ≤ 0.10) | 0.00676 | 0.00148 | 4.6× worse |
+  | wing RMSE (\|k\| > 0.10) | 0.00909 | 0.00472 | 1.9× worse |
+  | overall RMSE | 0.00732 | 0.00255 | 2.9× worse |
+
+  **Verdict**: SSVI prices the surface ~2× worse on the wing and ~4-5× worse on
+  the body than raw SVI does per-slice, broadly tracking ADR 0003's
+  "we forgo per-slice fit quality" — the wing ratio lands inside the
+  literature-expected 2-3× band; the body ratio is wider than the ADR's
+  optimistic "≈" prediction. That gap is the price of *three* global
+  parameters expressing the entire ATM-curvature term-structure (vs five
+  per-slice raw parameters), paid in exchange for a surface that **cannot
+  exhibit calendar arbitrage by construction**: the necessary monotone-θ
+  condition is enforced by PAV, the Theorem-4.1 sufficient bound is satisfied
+  (1.44 ≤ 2.00), and the surface is now ready to feed the
+  [ADR 0004](docs/adr/0004_pca_grid.md) PCA grid in Slice F2.
+- **Output**:
+  [data/processed/ssvi_2024-12-31.parquet](data/processed/ssvi_2024-12-31.parquet)
+  (one row: `rho`, `eta`, `gamma`, `calendar_arb_metric`, `calendar_arb_ok`,
+  `theta` JSON, `theta_quality` JSON, `quote_date`, `n_maturities`,
+  `n_strikes_used`, `fit_seconds`, SSVI pooled body/wing/overall RMSE, raw-SVI
+  pooled body/wing/overall RMSE on the same quotes, `weighting_source_counts`
+  JSON).
+- **Out of scope for F1** (per the slice brief): no gridding to the ADR-0004
+  (k, T) grid (→ Slice F2), no multi-day fits (→ F3), no PCA (→ F4+), no
+  no-arb enforcement beyond the parametric guarantee, no joint
+  (θ, ρ, η, γ) fit (stretch goal). The seed-quality guard's "log if > 10 %
+  of θ unreliable" report is in place (6 % here, well below threshold).
+
+### Week 4–5 status — Slice F2: SSVI surface gridded to the ADR-0004 PCA grid
+
+- **F2 landed: closed-form SSVI evaluation on the 9 × 6 fixed (k, T) grid.**
+  New module [src/volsurface/fit/surface_grid.py](src/volsurface/fit/surface_grid.py)
+  (`K_GRID`, `T_GRID_DAYS`, `T_GRID`, `_area_weights`, `_bracket`,
+  `evaluate_grid`, `plot_surface_grid`, `_ssvi_params_from_parquet`, CLI).
+  θ interpolated with `scipy.interpolate.interp1d(kind="linear",
+  bounds_error=True)` against the reliable subset of `SsviParams.theta`
+  ([ADR 0003 §"SSVI seed-quality guard"](docs/adr/0003_fitting_strategy.md));
+  out-of-range raises caught per-T and surfaced as
+  `eligibility_reason="outside_reliable_theta_range"`. Eligibility gate
+  per [ADR 0004 §"PCA eligibility gate"](docs/adr/0004_pca_grid.md):
+  count chain strikes at the nearest fitted maturity whose
+  `|log(strike/forward) − k| ≤ 0.05`; require ≥ 6. Area weights with the
+  half-step edge convention (ADR-0004 leaves edges unspecified;
+  convention codified in `_area_weights` and asserted to sum to 0.60).
+  Tests: [tests/test_surface_grid.py](tests/test_surface_grid.py) — 9
+  cases passing: shape & schema (54 rows, exact column set), area-weight
+  sum to 0.60 ± 1e-12 and per-point half-step convention, w-pointwise
+  match to `ssvi_w` at θ-on-the-node fit (1e-14), calendar-arb
+  non-decreasing-in-T sanity at every fixed k, thin-strikes gate
+  (3 strikes near k = −0.40 ⇒ `thin_strikes`), outside-θ-range gate
+  (θ defined only on [60d, 365d] ⇒ T=30d and T=730d ineligible),
+  `bounds_error=True` ValueError caught and surfaced as
+  `outside_reliable_theta_range` without raising upstream. Full suite:
+  9 (F2) + 8 (F1) + 12 (E2) + 25 (E1) = 54 passing across the fit
+  modules.
+
+  **Real-data run on SPX 2024-12-31** (consumes
+  `data/processed/ssvi_2024-12-31.parquet` + chain-IV v2):
+
+  | quantity | value |
+  |---|---|
+  | n_eligible / 54 | **39 / 54** (72 %) |
+  | reason: ok | 39 |
+  | reason: outside_reliable_theta_range | 9 (all 9 k at T = 730d) |
+  | reason: thin_strikes | 6 (5 at T = 30d, 1 at T = 365d / k = −0.40) |
+  | θ_T (30d, 60d, 90d, 180d, 365d) | 0.001522, 0.003118, 0.004818, 0.010520, 0.023082 |
+  | σ on eligible grid (min / max) | 0.1045 / 0.4054 |
+  | ATM σ (T = 30d → 365d) | 0.1361, 0.1377, 0.1398, 0.1461, 0.1519 |
+  | 365d smile σ(k = −0.30 / 0 / +0.20) | 0.2508 / 0.1519 / 0.1155 |
+  | η·(1 + ρ ) (Thm 4.1) | 1.4404 ≤ 2.00 |
+
+  **Eyeball verdict.** 39 / 54 eligible. The all-9 T = 730d ineligibility
+  is a clean fingerprint of the chain's longest listed LEAPS — the
+  reliable-θ range tops at T = 1.964 years (2026-12-18 expiry) and the
+  grid asks 2.000 years; ADR-0004's "fail loudly, never extrapolate"
+  contract triggers as designed. The five `thin_strikes` at T = 30d sit
+  at the nearest 30d-grid expiry (2025-01-30, 22 trading days) which
+  thins out beyond k ∈ [−0.15, +0.10] of the front-month forward — a
+  documented SPX EOD pattern, not a bug. **ATM term structure** is
+  strictly monotone increasing 13.6 % → 15.2 % from 30d to 365d, with
+  the expansion accelerating past 90d — concave, normal-contango shape
+  with no kink, consistent with the late-2024 low-vol regime (VIX ~ 17
+  on the quote date per Slice B notes). **Smile asymmetry at the
+  longest eligible maturity (T = 365d)** is the classic SPX put-skew
+  signature: σ rises 99 bp from ATM to k = −0.30 (put-wing steepness),
+  σ falls only 36 bp from ATM to k = +0.20 (call-wing flatness) — an
+  asymmetry ratio of **~2.75 × put / call**, well inside the literature
+  range for SPX 1y skew. The eligible-grid σ band 0.10–0.41 envelopes
+  both the front-month put wing (σ ≈ 0.40 at k = −0.40, T = 60d) and
+  the long-dated call wing (σ ≈ 0.12 at k = +0.20, T = 365d) with no
+  pathological hot spots. Surface is **ready to feed multi-day Slice F3
+  / PCA Slice I**, modulo the T = 730d coverage gap which is a property
+  of this single quote date's chain depth — to be re-checked across the
+  full Slice G history.
+- **Output**: [data/processed/surface_grid_2024-12-31.parquet](data/processed/surface_grid_2024-12-31.parquet)
+  (54 rows × 14 columns) + [plots/surface_grid_2024-12-31.png](plots/surface_grid_2024-12-31.png)
+  (3-panel: heatmap σ(k, T) with ineligible grey + cell annotations to 3
+  d.p., per-T smile, ATM term structure with raw-SVI θ-derived σ scatter
+  for comparison).
+- **Out of scope for F2** (per the slice brief): no butterfly `g(k)`
+  checks (→ F3), no numerical calendar-arb verification beyond the
+  Thm 4.1 sanity test, no Lee-bound diagnostic on the grid, no multi-day
+  (→ G), no PCA (→ I). The 730d coverage gap on 2024-12-31 is recorded
+  in the diagnostic frame but not actioned in F2 — handled either by
+  trimming the long-end T-axis or by relaxing the eligibility gate per
+  [ADR 0004 reversal trigger #3](docs/adr/0004_pca_grid.md), both
+  decisions deferred until the multi-day history is in hand.
+
+### Week 4–5 status — Slice F3: static no-arb diagnostics on the SSVI surface
+
+- **F3 landed: butterfly + calendar + Lee diagnostics on the F1 fit.**
+  New module [src/volsurface/fit/no_arbitrage.py](src/volsurface/fit/no_arbitrage.py)
+  implements the three independent checks from
+  [research/ssvi_no_arb_math.md](research/ssvi_no_arb_math.md) §10,
+  exposing `ssvi_w_at_theta`, `ssvi_w_k`, `ssvi_w_kk`, `durrleman_g`
+  as pure-numerical building blocks, three frozen result dataclasses
+  (`ButterflyResult`, `CalendarPairResult`, `LeeResult`), and the three
+  check functions plus `run_all_checks`. All k-derivatives use the
+  §1.1/§1.2 closed forms (`w_k = (θφ/2)·(ρ + u/D)`,
+  `w_kk = (θφ²/2)·(1−ρ²)/D³`) — no finite differences in production.
+  θ_T at each grid maturity is linearly interpolated from the F1 fit's
+  reliable θ subset; for the 730d node (just past the F1 fit's 1.964y
+  deepest reliable tenor on this date) we extrapolate along the last
+  linear segment, a documented small relaxation of F2's "never
+  extrapolate" gate (which remains in F2's hands). Companion CLI
+  [scripts/check_no_arbitrage.py](scripts/check_no_arbitrage.py) loads
+  the F1 parquet, runs all three checks, prints three summary tables,
+  applies the Reversal-Trigger-2 gate from math note §10, and on a
+  clean pass writes long-form parquet + a 3-panel diagnostic PNG.
+- **Tests** ([tests/test_fit_no_arbitrage.py](tests/test_fit_no_arbitrage.py)):
+  11 cases passing (the brief's T1–T9 plus two synthetic sanity
+  checks). T1 verifies analytical `w_k`/`w_kk` against central FD to
+  `rtol=1e-6` (w_k, h=1e-5) and `rtol=1e-4` (w_kk, h=1e-4 to stay
+  inside the section's tolerance gate against `O(ε/h²)` roundoff).
+  T2/T3 nail Fixtures A & B from §9 (φ, w_k(0), w_kk(0) and β_R/β_L
+  at θ=0.10 to 1e-4; w(50)/50 within 1% of β_R). T4–T6 hit the F1
+  parquet directly: calendar passes all 5 consecutive T-pairs and
+  Theorem 4.1 metric matches 1.4404 ± 1e-4; every grid T's `b_worst`
+  ≤ 2; every grid T's `min_g ≥ −1e-8` AND `curvature_pass_i` AND
+  `curvature_pass_ii`. T7 is the asymmetric §6.1 truth-table check
+  ((Thm 4.2 PASS) → (Durrleman PASS) must hold per-T). T8 is the
+  γ=0.95 detector smoke test from §7.1 — confirms the diagnostic
+  flags an obviously-broken surface. T9 covers `run_all_checks`
+  schema. Full fit suite is now 9 + 8 + 12 + 25 + 11 = 65 passing
+  across the four fit-test files.
+
+  **Diagnostic run on SPX 2024-12-31** (F1 fit, ρ=−0.6528, η=0.8715,
+  γ=0.5724):
+
+  | quantity | value | bar | verdict |
+  |---|---|---|---|
+  | Theorem 4.1 metric η·(1+\|ρ\|) | **1.4404** | ≤ 2.00 | **PASS** (28% margin) |
+  | θ_T isotonic-monotone | True | required | PASS |
+
+  **Per-T butterfly** (Durrleman g(k) + Theorem 4.2 (i)+(ii) cross-check):
+
+  | T_days | min g | k_argmin | frac_neg | g_pass | Thm4.2(i) | pass(i) | Thm4.2(ii) | pass(ii) |
+  |---:|---:|---:|---:|:---:|---:|:---:|---:|:---:|
+  | 30  | 2.55e−01 | −0.60 | 0.000 | ✔ | 0.0898 | ✔ | 3.2072 | ✔ |
+  | 60  | 2.61e−01 | −0.60 | 0.000 | ✔ | 0.1220 | ✔ | 2.8871 | ✔ |
+  | 90  | 2.66e−01 | −0.60 | 0.000 | ✔ | 0.1468 | ✔ | 2.7069 | ✔ |
+  | 180 | 2.82e−01 | −0.60 | 0.000 | ✔ | 0.2045 | ✔ | 2.4058 | ✔ |
+  | 365 | 3.08e−01 | −0.60 | 0.000 | ✔ | 0.2847 | ✔ | 2.1245 | ✔ |
+  | 730 | 3.56e−01 | −0.60 | 0.000 | ✔ | 0.3987 | ✔ | 1.8431 | ✔ |
+
+  **Per-pair calendar** (empirical Δw on 401-point k-grid):
+
+  | T_lower → T_upper | min Δw | k_argmin | pass |
+  |---|---:|---:|:---:|
+  | 30d → 60d   | 7.81e−04 | +0.0850 | ✔ |
+  | 60d → 90d   | 8.29e−04 | +0.1175 | ✔ |
+  | 90d → 180d  | 2.79e−03 | +0.1700 | ✔ |
+  | 180d → 365d | 6.14e−03 | +0.2675 | ✔ |
+  | 365d → 730d | 1.42e−02 | +0.4000 | ✔ |
+
+  **Per-T Lee wings** (`b = θ·φ·(1±ρ)/2`; left wing binding for ρ<0):
+
+  | T_days | b_right | b_left | b_worst | pass_R | pass_L | pass_W |
+  |---:|---:|---:|---:|:---:|:---:|:---:|
+  | 30  | 0.0094 | 0.0449 | 0.0449 | ✔ | ✔ | ✔ |
+  | 60  | 0.0128 | 0.0610 | 0.0610 | ✔ | ✔ | ✔ |
+  | 90  | 0.0154 | 0.0734 | 0.0734 | ✔ | ✔ | ✔ |
+  | 180 | 0.0215 | 0.1023 | 0.1023 | ✔ | ✔ | ✔ |
+  | 365 | 0.0299 | 0.1423 | 0.1423 | ✔ | ✔ | ✔ |
+  | 730 | 0.0419 | 0.1994 | 0.1994 | ✔ | ✔ | ✔ |
+
+  **Verdict.** F1 is arb-free across the full ADR-0004 grid, **exactly
+  as math note §5.2 predicted**. The Durrleman butterfly check's
+  `min g ≈ 0.25–0.36` at the deep put k = −0.60 — well clear of zero
+  — and `frac_negative = 0` everywhere; the Theorem 4.2 (i)+(ii)
+  cross-check confirms the sufficient bounds hold across the entire θ
+  range, including the shortest 30d tenor where γ = 0.5724 > 0.5 makes
+  Thm 4.2 (ii) the binding theoretical concern (audited margin
+  predicted 0.79; observed 0.79 to two figures — `θ·φ²·(1+|ρ|) =
+  3.2072 < 4.0`). Calendar Δw is strictly positive at every k on every
+  consecutive pair, with the minimum landing in the call wing
+  (k > 0) as expected for ρ < 0 SPX surfaces. Lee `b_worst` peaks at
+  0.20 (730d, left wing) — comfortably below the 2.0 ceiling.
+- **Reversal-Trigger-2 status: NONE.** No trigger fired; parquet and
+  plot were written.
+- **Output**:
+  [data/processed/no_arb_2024-12-31.parquet](data/processed/no_arb_2024-12-31.parquet)
+  (long-form: 6 butterfly + 5 calendar + 6 Lee = 17 rows × 19 columns
+  with check-specific columns nullable elsewhere) +
+  [plots/no_arb_2024-12-31.png](plots/no_arb_2024-12-31.png) (3-panel:
+  g(k) curves overlaid for all 6 T with hline at 0; bar chart of
+  min Δw per consecutive T-pair; dual bars `b_right`/`b_left` per T
+  with hline at 2.0).
+- **Out of scope for F3** (per the slice brief): no multi-day
+  orchestration (→ G), no PCA-readiness numerical test beyond the
+  per-T Lee report, no in-fit no-arb penalty (would tighten the F1
+  calibrator and is its own design decision), no eligibility-gate
+  changes (those remain F2/ADR-0004's responsibility). The 730d node
+  is currently evaluated by linear extrapolation of θ past the F1
+  fit's deepest reliable tenor (1.964y on this date) — a quietly
+  loose relaxation of F2's "never extrapolate" rule that the F3
+  module documents; revisit once Slice G runs over multiple dates
+  where chain depth varies.
+
+### Week 5 status — Slice G: multi-date pipeline orchestration
+
+- **G landed: F1 → F2 → F3 cascade loops across N dates and
+  aggregates.** New module
+  [src/volsurface/pipeline/orchestrator.py](src/volsurface/pipeline/orchestrator.py)
+  (`DateResult`, `PipelineResult` — both `@dataclass(frozen=True)` —
+  `run_one_date`, `run_dates`, plus private helpers for chain-IV
+  construction, F1/F2/F3 persistence, theta-at-grid interpolation,
+  aggregate parquet assembly, six-panel diagnostic plot). New CLI
+  [scripts/run_pipeline.py](scripts/run_pipeline.py) drives end-to-end
+  execution (`--auto-discover` default, `--dates D1,D2,...`,
+  `--overwrite`, `--no-aggregate`, `--fail-hard`) with a per-date /
+  trigger-count summary and a bold trigger-2-fire-rate warning above
+  the ADR-0003 5% threshold. F3 plot lifted from
+  `scripts/check_no_arbitrage.py` into a public
+  `volsurface.fit.no_arbitrage.plot_no_arb_diagnostics` so the
+  standalone CLI and the orchestrator share one implementation; the
+  reversal-trigger gate similarly promoted to
+  `no_arbitrage.reversal_triggers`. No F1/F2/F3 schema changes — G
+  consumes the existing single-date schemas, writing per-date
+  artefacts that match exactly.
+
+  **Per-date persistence** under `data/processed/per_date/{date}/`:
+  `ssvi_params.parquet` (1-row, 18-col Slice-F1 schema),
+  `surface_grid.parquet` (54-row Slice-F2 schema),
+  `no_arb.parquet` (17-row Slice-F3 long-form schema),
+  `result.json` (date / success / error / duration_sec /
+  trigger_2_fired) and `plots/no_arb.png`. **Aggregate parquet** under
+  `data/processed/aggregate_{first}_{last}.parquet`: one row per
+  `(date, tenor_days)` with the 17-column schema specified in the G
+  brief (θ_T + quality at grid tenor, ρ/η/γ broadcast, Lee b_*,
+  Thm 4.2 (i)/(ii) metrics, Durrleman min g + frac negative,
+  consecutive Δw, trigger_2_fired, duration_sec). **Aggregate plot**
+  `plots/aggregate_{first}_{last}.png` is six-panel: ρ / η / γ time
+  series, θ_T heatmap (date × tenor), max-across-tenors `b_worst` per
+  date, and a green/red bar chart of trigger-2 firings.
+
+- **Idempotency contract.** Default `overwrite=False`: a date is
+  skipped (DateResult with `duration_sec=0.0`, `error=None`, success
+  reconstructed from disk) iff all three per-date parquets exist; the
+  aggregate is *always* re-written on a `run_dates` call (it depends
+  on the full set). `--overwrite` forces re-fit. Failures are
+  fail-soft by default — the loop continues and the date drops out of
+  the aggregate; `--fail-hard` (CLI) / `fail_soft=False` (API)
+  re-raises the first exception **after** writing the per-date
+  `result.json` so the partial state is inspectable.
+
+- **Reversal-trigger-2 fallback.** Per
+  [ADR 0003 §"Consequences"](docs/adr/0003_fitting_strategy.md): when
+  the math note §10 gate fires (calendar fail, Durrleman g(k) < 0, Lee
+  b_worst > 2, or §6.1 PASS-PASS-FAIL truth-table row), the date
+  remains in the aggregate flagged `trigger_2_fired=True` rather than
+  being excluded — Slice I will filter on this column for PCA. The
+  CLI's bold warning at > 5% fire-rate is per ADR 0003 Reversal
+  Trigger 1's escalation path to eSSVI.
+
+- **Tests.** New file
+  [tests/test_pipeline_orchestrator.py](tests/test_pipeline_orchestrator.py)
+  carries T1–T10 from the slice brief — all passing:
+  T1 single-date wiring, T2 multi-date PipelineResult shape, T3 fake-date
+  fail-soft, T4 fake-date fail-hard re-raise, T5 aggregate schema +
+  short-tenor NaN invariant on `calendar_min_delta_w`, T6 idempotent
+  zero-duration re-call, T7 `overwrite=True` forces re-run on a cached
+  date, T8 empty input → empty PipelineResult, T9 trigger-2
+  fire-through via monkeypatched F3 (date retained in aggregate, flag
+  set), T10 aggregate parquet round-trip. Slow tests (~95s per real F1
+  calibration on SPX) are `@pytest.mark.slow`-marked. Full repo pytest
+  was clean for everything not gated on the WRDS dev-only optional
+  import.
+
+- **Real-data run on the two on-disk dates** (2024-12-31, 2026-05-08;
+  H will scale to ~500):
+
+  | date | n_maturities | n_strikes | ρ | η | γ | η·(1+\|ρ\|) | duration | trigger 2 |
+  |---|---:|---:|---:|---:|---:|---:|---:|:---:|
+  | 2024-12-31 | 49 | 6 783 | −0.6528 | 0.8715 | 0.5724 | 1.4404 | 97.2 s | none |
+  | 2026-05-08 | **1** | 29 | −0.9514 | 0.8435 | 0.7125 | 1.6460 | 12.6 s | none |
+
+  **Eyeball verdict.** 2024-12-31 reproduces Slice F1's numbers
+  exactly (same ρ/η/γ/arb-metric/n_maturities) — the orchestrator's
+  in-line chain_iv build is bit-for-bit equivalent to the Slice C+
+  CLI route. **2026-05-08 is a pathologically thin date**: Slice C's
+  per-expiry parity regression drops 53/54 expiries for `MIN_PAIRS < 5`
+  (a clean fingerprint of stale / zero-bid coverage on a recent EOD
+  chain that hasn't been hand-cleaned), leaving a single fitted
+  maturity. The SSVI calibrator runs to convergence, but with only one
+  reliable θ-tenor the θ-term-structure collapses to a constant across
+  the entire ADR-0004 grid (θ ≈ 0.0185 at every tenor in the aggregate
+  parquet), ρ pegs near −1 (boundary of the tanh reparametrisation),
+  and Thm 4.2 (ii) `θ·φ²·(1+|ρ|) = 7.49 > 4.00` — formally a
+  Thm-4.2-(ii) sufficient-bound violation. Trigger 2 does **not** fire
+  on this date because the data-driven Durrleman g(k) sweep returns
+  `min g = 0.11 > 0` (the sufficient bound is sufficient, not
+  necessary). This is exactly the bad-data discovery G was designed
+  for: a single date silently producing a low-information surface that
+  passes the data-driven arb checks but fails the parametric
+  sufficient bounds — auditable now via the aggregate, not silently
+  poisoning the PCA in Slice I.
+
+- **Trigger-2 fire-rate gate.** 0/2 attempted dates fired → 0.0%, well
+  below the 5% ADR-0003 escalation threshold. CLI exit code 0,
+  aggregate retained.
+
+- **Out of scope for G** (per the slice brief): no WRDS ingest (G
+  consumes whatever raw chains are already on disk), no scaling to
+  ~500 dates (→ H), no PCA (→ I). The thin-data finding on
+  2026-05-08 is recorded but not actioned — H's ingest scaling work
+  will surface how often this pattern recurs, and the right fix
+  (tighten the chain-coverage gate or relax Slice C's `MIN_PAIRS`) is
+  an H-or-later decision.
+
 ---
 
 ## 6. Common Failure Modes (I have seen all of these)

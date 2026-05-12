@@ -1,0 +1,52 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+.venv/
+venv/
+env/
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+coverage.xml
+
+# Data — never commit market data
+data/raw/
+data/interim/
+data/processed/
+*.parquet
+*.csv
+*.h5
+*.hdf5
+!data/.gitkeep
+
+# Notebooks
+.ipynb_checkpoints/
+notebooks/.ipynb_checkpoints/
+
+# Reports — outputs are reproducible, no need to track
+reports/figures/
+!reports/.gitkeep
+
+# Plots — outputs are reproducible
+plots/
+
+# Secrets
+.env
+.env.local
+*.key
+*.pem
+
+# IDE / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Local Claude Code config — per-machine, includes session transcripts (project-scoped MCP stays tracked via .mcp.json)
+.claude/
