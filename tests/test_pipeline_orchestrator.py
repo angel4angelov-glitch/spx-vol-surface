@@ -53,10 +53,16 @@ def _dates_on_disk() -> list[date]:
 _ON_DISK = _dates_on_disk()
 _CANONICAL = date(2024, 12, 31)
 _HAS_CANONICAL = _CANONICAL in _ON_DISK
+_THIN_DATE = date(2026, 5, 8)
+_HAS_THIN = _THIN_DATE in _ON_DISK
 
 _skip_no_data = pytest.mark.skipif(
     not _HAS_CANONICAL,
     reason="2024-12-31 raw chain not present; rerun Slice A first.",
+)
+_skip_no_thin = pytest.mark.skipif(
+    not _HAS_THIN,
+    reason="2026-05-08 raw chain not present.",
 )
 
 
@@ -428,6 +434,83 @@ def test_t10_aggregate_roundtrip(tmp_processed: Path, tmp_plots: Path) -> None:
     on_disk.to_parquet(rewritten, index=False)
     back = pd.read_parquet(rewritten)
     pd.testing.assert_frame_equal(on_disk, back)
+
+
+# ---------------------------------------------------------------------------
+# T11 — ADR-0008 pre-flight gate rejects the known-thin date before any fit
+# work is attempted. Fast: never enters F1.
+# ---------------------------------------------------------------------------
+
+
+@_skip_no_thin
+def test_t11_thin_date_rejected_by_gate(tmp_processed: Path, tmp_plots: Path) -> None:
+    result = run_one_date(
+        _THIN_DATE,
+        overwrite=True,
+        processed_dir=tmp_processed,
+        plots_dir=tmp_plots,
+    )
+    assert result.success is False
+    assert result.chain_quality_rejected is True
+    assert result.error is not None and result.error.startswith("thin-data")
+    assert result.ssvi_params_path is None
+    assert result.surface_grid_path is None
+    assert result.no_arb_path is None
+    assert result.trigger_2_fired is False
+
+    per_date_dir = tmp_processed / "per_date" / _THIN_DATE.isoformat()
+    # Audit trail: chain_quality.json AND result.json present; no fit artefacts.
+    assert (per_date_dir / "chain_quality.json").exists()
+    assert (per_date_dir / "result.json").exists()
+    assert not (per_date_dir / "ssvi_params.parquet").exists()
+    assert not (per_date_dir / "surface_grid.parquet").exists()
+    assert not (per_date_dir / "no_arb.parquet").exists()
+
+    payload = json.loads((per_date_dir / "chain_quality.json").read_text())
+    assert payload["passes"] is False
+    assert payload["n_expiries_fittable"] == 1
+    assert payload["threshold"] == 5
+
+
+# ---------------------------------------------------------------------------
+# T12 — run_dates over [good, thin]: aggregate excludes thin, summary
+# categorises it under "rejected (thin data)" distinct from F1-fit failures.
+# Slow: full F1 cascade on the good date.
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.slow
+@_skip_no_data
+@_skip_no_thin
+def test_t12_run_dates_with_gate_rejection(tmp_processed: Path, tmp_plots: Path) -> None:
+    pipeline = run_dates(
+        [_CANONICAL, _THIN_DATE],
+        fail_soft=True,
+        overwrite=True,
+        write_aggregate=True,
+        processed_dir=tmp_processed,
+        plots_dir=tmp_plots,
+    )
+    assert len(pipeline.date_results) == 2
+    by_date = {r.date: r for r in pipeline.date_results}
+
+    good = by_date[_CANONICAL]
+    assert good.success is True
+    assert good.chain_quality_rejected is False
+
+    thin = by_date[_THIN_DATE]
+    assert thin.success is False
+    assert thin.chain_quality_rejected is True
+    assert thin.error is not None and thin.error.startswith("thin-data")
+    # Distinct from F1-fit failures: an F1 failure would carry an error
+    # like "ValueError: ..." or "RuntimeError: ..." from the except block.
+    assert ":" not in thin.error.split("thin-data")[0]
+
+    # Aggregate carries the good date only.
+    assert pipeline.aggregate_path is not None and pipeline.aggregate_path.exists()
+    agg = pd.read_parquet(pipeline.aggregate_path)
+    assert (agg["date"] == pd.Timestamp(_CANONICAL).date()).all()
+    assert (agg["date"] != pd.Timestamp(_THIN_DATE).date()).all()
 
 
 # ---------------------------------------------------------------------------

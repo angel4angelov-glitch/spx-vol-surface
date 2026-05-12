@@ -738,6 +738,58 @@ Week 1 is being delivered as thin vertical slices, not one horizontal sweep.
   matches the pre-change baseline exactly (1233 passed, 156 skipped,
   15 deselected, 3 xfailed). Commits no longer need `SKIP=`.
 
+### Week 5 status — pre-flight chain-quality gate (ADR 0008)
+
+- **Gate landed: thin-data dates rejected before any fit runs.** The
+  2026-05-08 thin-data finding from the Slice G run above — single
+  fitted maturity, θ collapsing to a constant, Theorem 4.2 (ii) bound
+  formally violated yet Reversal Trigger 2 silent because the
+  data-driven Durrleman sweep returned `min g > 0` — is now caught
+  upstream by [`src/volsurface/preprocess/chain_quality_gate.py`](src/volsurface/preprocess/chain_quality_gate.py).
+  `assess_chain_quality(chain_df)` counts expiries surviving Slice C's
+  parity regression (`MIN_PAIRS = 5`) AND the ADR-0006 strike-count
+  gate (`n_strikes_min = 20`), rejects when fewer than
+  `MIN_FITTED_MATURITIES = 5`, and returns a frozen
+  `ChainQualityResult` carrying the threshold (stamped into every
+  audit record so future constant changes don't silently rewrite
+  history). Rationale and reversal triggers are in
+  [ADR 0008](docs/adr/0008_chain_quality_gate.md).
+
+- **Orchestrator wire-up.** `run_one_date` runs the gate after raw-chain
+  load and before forward extraction (`extract_forward_discount`). On
+  rejection: `chain_quality.json` and `result.json` are written under
+  the per-date dir, any stale fit artefacts from pre-gate runs are
+  cleared, and the date is excluded from the aggregate. On pass:
+  `chain_quality.json` is written as an audit trail and the cascade
+  proceeds unchanged. `DateResult` gains
+  `chain_quality_rejected: bool = False` so the CLI summary
+  categorises *Rejected (thin data, ADR 0008)* distinctly from
+  F1/F2/F3 failures, and `scripts/run_pipeline.py` exits 0 on audited
+  rejections (only true F1/F2/F3 errors return 1).
+
+- **Tests.** [tests/test_preprocess_chain_quality_gate.py](tests/test_preprocess_chain_quality_gate.py)
+  carries T1–T6: real-data smoke on 2024-12-31 (passes,
+  `n_expiries_fittable = 49`), real-data smoke on 2026-05-08 (rejected,
+  `n_expiries_fittable = 1`), synthetic-at-threshold pass, synthetic
+  below-threshold reject, custom-threshold override, and frozen-dataclass
+  guard. [tests/test_pipeline_orchestrator.py](tests/test_pipeline_orchestrator.py)
+  gains T11 (fast — 2026-05-08 rejected without any fit work, audit
+  artefacts present, fit artefacts absent) and T12 (slow — `run_dates`
+  over [2024-12-31, 2026-05-08]: aggregate carries only the good date,
+  `chain_quality_rejected` distinguishes the two failure modes).
+
+- **Re-run on disk** (`python scripts/run_pipeline.py --auto-discover
+  --overwrite`): 2/2 attempted, 1 succeeded (2024-12-31, F1 numbers
+  reproducing Slice G's), 1 rejected (2026-05-08, gate fired in
+  ~0.07s), aggregate parquet now contains the single good date.
+  CLI exit code 0.
+
+- **Out of scope for the gate slice**: re-tuning Slice C's `MIN_PAIRS`
+  (the gate observes its output, doesn't change it); adding gate
+  categories beyond thin-data (half-day detection, weekly-options
+  filtering — future ADR if H surfaces a pattern); WRDS ingest (next
+  slice).
+
 ---
 
 ## 6. Common Failure Modes (I have seen all of these)

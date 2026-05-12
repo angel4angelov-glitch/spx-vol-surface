@@ -65,6 +65,10 @@ from volsurface.fit.surface_grid import (
     evaluate_grid,
 )
 from volsurface.fit.svi_day import fit_day_with_quotes
+from volsurface.preprocess.chain_quality_gate import (
+    ChainQualityResult,
+    assess_chain_quality,
+)
 from volsurface.preprocess.forward_discount import extract_forward_discount
 from volsurface.pricing.black_scholes import bs_implied_vol
 
@@ -91,7 +95,14 @@ _CALENDAR_ARB_BOUND = 2.0
 
 @dataclass(frozen=True)
 class DateResult:
-    """Outcome of a single-date pipeline run."""
+    """Outcome of a single-date pipeline run.
+
+    ``chain_quality_rejected`` distinguishes the ADR-0008 pre-flight
+    rejection (thin-data gate fired) from F1/F2/F3 failures. Both have
+    ``success=False``, but the aggregate / summary code paths treat them
+    differently: rejected dates are an audited skip, failures are bugs
+    or genuine data loss.
+    """
 
     date: date
     success: bool
@@ -101,6 +112,7 @@ class DateResult:
     surface_grid_path: Path | None
     no_arb_path: Path | None
     trigger_2_fired: bool
+    chain_quality_rejected: bool = False
 
 
 @dataclass(frozen=True)
@@ -325,8 +337,28 @@ def _write_result_json(per_date_dir: Path, result: DateResult) -> None:
         "error": result.error,
         "duration_sec": float(result.duration_sec),
         "trigger_2_fired": bool(result.trigger_2_fired),
+        "chain_quality_rejected": bool(result.chain_quality_rejected),
     }
     (per_date_dir / "result.json").write_text(json.dumps(payload, indent=2))
+
+
+def _write_chain_quality_json(per_date_dir: Path, quality: ChainQualityResult) -> None:
+    """Persist the ADR-0008 gate result so rejection / pass is auditable.
+
+    Written on every date the gate runs against (both pass and reject)
+    so the run-level history captures the full picture, not just the
+    drops.
+    """
+    per_date_dir.mkdir(parents=True, exist_ok=True)
+    payload = {
+        "date": quality.date.isoformat(),
+        "n_expiries_raw": int(quality.n_expiries_raw),
+        "n_expiries_fittable": int(quality.n_expiries_fittable),
+        "threshold": int(quality.threshold),
+        "passes": bool(quality.passes),
+        "reason": quality.reason,
+    }
+    (per_date_dir / "chain_quality.json").write_text(json.dumps(payload, indent=2))
 
 
 def _cached_result(date_: date, processed_dir: Path) -> DateResult:
@@ -347,6 +379,7 @@ def _cached_result(date_: date, processed_dir: Path) -> DateResult:
         surface_grid_path=d / "surface_grid.parquet",
         no_arb_path=d / "no_arb.parquet",
         trigger_2_fired=trigger_fired,
+        chain_quality_rejected=False,
     )
 
 
@@ -394,9 +427,37 @@ def run_one_date(
         return result
 
     t0 = time.perf_counter()
-    try:
-        raw_chain = pd.read_parquet(raw_path)
+    raw_chain = pd.read_parquet(raw_path)
 
+    # ADR-0008 pre-flight gate: reject thin-data dates before any fit work.
+    # Rejection is fail-soft and retained as an audit record via
+    # chain_quality.json; no ssvi_params / surface_grid / no_arb parquets
+    # are written, and the date is excluded from the aggregate.
+    quality = assess_chain_quality(raw_chain)
+    per_date = _per_date_dir(date_, processed_dir)
+    _write_chain_quality_json(per_date, quality)
+    if not quality.passes:
+        # Clear any stale fit artefacts from a previous pre-gate run so
+        # ``_is_cached`` does not later mistake a half-state for a
+        # successful cached fit. Idempotent: ``missing_ok=True``.
+        for name in ("ssvi_params.parquet", "surface_grid.parquet", "no_arb.parquet"):
+            (per_date / name).unlink(missing_ok=True)
+        duration = time.perf_counter() - t0
+        result = DateResult(
+            date=date_,
+            success=False,
+            error=quality.reason,
+            duration_sec=float(duration),
+            ssvi_params_path=None,
+            surface_grid_path=None,
+            no_arb_path=None,
+            trigger_2_fired=False,
+            chain_quality_rejected=True,
+        )
+        _write_result_json(per_date, result)
+        return result
+
+    try:
         forwards = extract_forward_discount(raw_chain)
         if forwards.empty:
             raise ValueError("forward extraction produced no usable expiries")
@@ -441,10 +502,8 @@ def run_one_date(
         _write_result_json(_per_date_dir(date_, processed_dir), result)
         return result
 
-    # Persist artefacts.
-    per_date = _per_date_dir(date_, processed_dir)
-    per_date.mkdir(parents=True, exist_ok=True)
-
+    # Persist artefacts. ``per_date`` was already created by the gate's
+    # chain_quality.json writer above; no second mkdir needed.
     ssvi_path = per_date / "ssvi_params.parquet"
     _ssvi_row(ssvi_params, ssvi_seconds, inputs, per_slice_df).to_parquet(ssvi_path, index=False)
 

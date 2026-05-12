@@ -57,13 +57,15 @@ def _auto_discover(raw_dir: Path) -> list[date]:
 def _print_summary(pipeline: PipelineResult) -> None:
     n_attempted = len(pipeline.dates_attempted)
     n_succeeded = sum(1 for r in pipeline.date_results if r.success)
-    n_failed = n_attempted - n_succeeded
+    n_rejected = sum(1 for r in pipeline.date_results if r.chain_quality_rejected)
+    n_failed = n_attempted - n_succeeded - n_rejected
     n_triggered = sum(1 for r in pipeline.date_results if r.trigger_2_fired)
 
     print("=" * 80)
     print(f"Slice G summary  —  {n_attempted} attempted")
     print("-" * 80)
     print(f"  succeeded : {n_succeeded}")
+    print(f"  rejected  : {n_rejected}  (ADR-0008 thin-data gate)")
     print(f"  failed    : {n_failed}")
     print(f"  triggered : {n_triggered}  (ADR-0003 Reversal Trigger 2)")
     if pipeline.aggregate_path is not None:
@@ -72,10 +74,17 @@ def _print_summary(pipeline: PipelineResult) -> None:
         print(f"  plot      : {pipeline.aggregate_plot_path}")
     print()
 
+    if n_rejected > 0:
+        print("Rejected (thin data, ADR 0008):")
+        for r in pipeline.date_results:
+            if r.chain_quality_rejected:
+                print(f"  - {r.date.isoformat()}: {r.error}")
+        print()
+
     if n_failed > 0:
         print("Failures:")
         for r in pipeline.date_results:
-            if not r.success:
+            if not r.success and not r.chain_quality_rejected:
                 print(f"  - {r.date.isoformat()}: {r.error}")
         print()
 
@@ -185,9 +194,12 @@ def main(argv: list[str] | None = None) -> int:
 
     _print_summary(pipeline)
 
-    # Exit 0 on full success; 1 if any failure (aggregate still written
-    # across successes when write_aggregate=True).
-    n_failed = sum(1 for r in pipeline.date_results if not r.success)
+    # Exit 0 on full success and on ADR-0008 audited rejections; 1 only
+    # on genuine F1/F2/F3 failures. Aggregate is still written across the
+    # surviving successes when ``write_aggregate=True``.
+    n_failed = sum(
+        1 for r in pipeline.date_results if not r.success and not r.chain_quality_rejected
+    )
     return 1 if n_failed > 0 else 0
 
 
