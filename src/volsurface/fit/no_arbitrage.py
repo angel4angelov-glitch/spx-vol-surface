@@ -30,7 +30,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Final
+from typing import Final, TypedDict
 
 import numpy as np
 from scipy.interpolate import interp1d
@@ -282,10 +282,7 @@ def check_calendar(
 
     # θ-monotonicity on the reliable subset (the only one PAV was applied to).
     _T_rel, theta_rel = _reliable_theta_arrays(ssvi_params)
-    if theta_rel.size >= 2:
-        theta_monotone = bool(np.all(np.diff(theta_rel) >= -1e-12))
-    else:
-        theta_monotone = True
+    theta_monotone = bool(np.all(np.diff(theta_rel) >= -1e-12)) if theta_rel.size >= 2 else True
 
     meta: dict[str, float | bool] = {
         "theorem_4_1_metric": thm_41_metric,
@@ -337,9 +334,16 @@ def check_lee_wings(
 # ---------------------------------------------------------------------------
 
 
+class AllChecksResult(TypedDict):
+    butterfly: list[ButterflyResult]
+    calendar: list[CalendarPairResult]
+    calendar_meta: dict[str, float | bool]
+    lee: list[LeeResult]
+
+
 def run_all_checks(
     ssvi_params: SsviParams,
-) -> dict[str, object]:
+) -> AllChecksResult:
     """Run all three checks; return a dict with the three result lists plus
     ``calendar_meta``."""
     butterfly = check_butterfly(ssvi_params)
@@ -460,7 +464,7 @@ def plot_no_arb_diagnostics(
     ax_cal.grid(True, axis="y", alpha=0.3)
     for x, val in zip(bar_x, min_dws, strict=True):
         ax_cal.text(
-            x,
+            float(x),
             val,
             f"{val:.2e}",
             ha="center",

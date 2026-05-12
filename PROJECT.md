@@ -724,6 +724,20 @@ Week 1 is being delivered as thin vertical slices, not one horizontal sweep.
   (tighten the chain-coverage gate or relax Slice C's `MIN_PAIRS`) is
   an H-or-later decision.
 
+- **Pre-commit-hook debt retired.** The Slice G commit (32d81d1)
+  landed with `SKIP=mypy,ruff` because of accrued F-slice cosmetic
+  debt: 19 × PD901 generic-`df` names, 2 × B007 unused loop vars,
+  1 × SIM108 if/else, plus 11 mypy gaps (4 in `src/` blocking the
+  pinned hook, 7 in `tests/test_fit_no_arbitrage.py` from the
+  `dict[str, object]` return on `run_all_checks`). All cleared by
+  renaming `df` to semantic names (`chain_df`, `grid_df`,
+  `ssvi_row_df`, `sorted_slices`), underscoring the two unused loop
+  vars, collapsing the if/else into a ternary, and tightening
+  `run_all_checks` to return a `TypedDict` (`AllChecksResult`). No
+  behavioural change; `pytest -m "not slow and not acceptance"`
+  matches the pre-change baseline exactly (1233 passed, 156 skipped,
+  15 deselected, 3 xfailed). Commits no longer need `SKIP=`.
+
 ---
 
 ## 6. Common Failure Modes (I have seen all of these)

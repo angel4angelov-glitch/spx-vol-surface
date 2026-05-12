@@ -270,14 +270,18 @@ def _seed_theta_from_slices(
     """
     if "T" not in per_slice_df.columns or "expiry" not in per_slice_df.columns:
         raise ValueError("per_slice_df must carry 'T' and 'expiry' columns")
-    df = per_slice_df.sort_values("T").reset_index(drop=True)
+    sorted_slices = per_slice_df.sort_values("T").reset_index(drop=True)
 
-    T_arr = df["T"].to_numpy(dtype=np.float64)
-    expiries = [d.date() if isinstance(d, pd.Timestamp) else d for d in df["expiry"].tolist()]
+    T_arr = sorted_slices["T"].to_numpy(dtype=np.float64)
+    expiries = [
+        d.date() if isinstance(d, pd.Timestamp) else d for d in sorted_slices["expiry"].tolist()
+    ]
 
     # Raw θ seeds and reliability per slice.
-    raw_theta = np.array([_ssvi_seed_atm_total_var(df.iloc[i]) for i in range(len(df))])
-    reliable = np.array([not _is_pegged(df.iloc[i]) for i in range(len(df))])
+    raw_theta = np.array(
+        [_ssvi_seed_atm_total_var(sorted_slices.iloc[i]) for i in range(len(sorted_slices))]
+    )
+    reliable = np.array([not _is_pegged(sorted_slices.iloc[i]) for i in range(len(sorted_slices))])
 
     # Replace unreliable values by linear interpolation in T between the
     # nearest reliable tenors. Edge cases: if no reliable on one side,

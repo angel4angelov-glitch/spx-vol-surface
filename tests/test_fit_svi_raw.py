@@ -128,9 +128,9 @@ def _shortest_expiry_with_min_strikes(df: pd.DataFrame, min_strikes: int = 20) -
     reason="chain_iv_v2 parquet not present; run Slice C first.",
 )
 def test_calibrate_on_real_shortest_expiry_is_finite() -> None:
-    df = pd.read_parquet(_CHAIN_IV_V2)
-    expiry = _shortest_expiry_with_min_strikes(df)
-    slice_df = df.loc[df["expiration"] == expiry].copy()
+    chain_df = pd.read_parquet(_CHAIN_IV_V2)
+    expiry = _shortest_expiry_with_min_strikes(chain_df)
+    slice_df = chain_df.loc[chain_df["expiration"] == expiry].copy()
     F = float(slice_df["forward"].iloc[0])
     T = float(slice_df["T"].iloc[0])
     k = np.log(slice_df["strike"].to_numpy() / F)
@@ -167,9 +167,9 @@ _RMSE_CASES: list[tuple[str, str, float]] = [
 def test_real_expiry_rmse_under_bar(label: str, expiry_str: str, rmse_bar: float) -> None:
     """ADR-0006 vega-w Huber fit on a real SPX slice hits the per-expiry
     RMSE bar across body strikes |k| < 0.5, after ADR-0006-style filtering."""
-    df = pd.read_parquet(_CHAIN_IV_V2)
+    chain_df = pd.read_parquet(_CHAIN_IV_V2)
     expiry = pd.Timestamp(expiry_str)
-    slice_df = _adr0006_filter(df.loc[df["expiration"] == expiry].copy())
+    slice_df = _adr0006_filter(chain_df.loc[chain_df["expiration"] == expiry].copy())
     F = float(slice_df["forward"].iloc[0])
     T = float(slice_df["T"].iloc[0])
     D = float(slice_df["discount"].iloc[0])
@@ -214,27 +214,27 @@ def test_calibrate_requires_T_when_half_spread_iv_given() -> None:
 
 
 def test_pick_expiry_rejects_unknown_date() -> None:
-    df = pd.DataFrame(
+    chain_df = pd.DataFrame(
         {"expiration": [pd.Timestamp("2025-01-17")] * 25, "T": [0.05] * 25, "strike": range(25)}
     )
     with pytest.raises(SystemExit, match="2099-01-01"):
-        _pick_expiry(df, date(2099, 1, 1))
+        _pick_expiry(chain_df, date(2099, 1, 1))
 
 
 def test_pick_expiry_rejects_too_few_strikes() -> None:
-    df = pd.DataFrame(
+    chain_df = pd.DataFrame(
         {"expiration": [pd.Timestamp("2025-01-17")] * 10, "T": [0.05] * 10, "strike": range(10)}
     )
     with pytest.raises(SystemExit, match="< 20 strikes"):
-        _pick_expiry(df, date(2025, 1, 17), min_strikes=20)
+        _pick_expiry(chain_df, date(2025, 1, 17), min_strikes=20)
 
 
 def test_pick_expiry_no_eligible_anywhere() -> None:
-    df = pd.DataFrame(
+    chain_df = pd.DataFrame(
         {"expiration": [pd.Timestamp("2025-01-17")] * 3, "T": [0.05] * 3, "strike": range(3)}
     )
     with pytest.raises(SystemExit, match="no expiry has"):
-        _pick_expiry(df, None, min_strikes=20)
+        _pick_expiry(chain_df, None, min_strikes=20)
 
 
 @pytest.mark.skipif(
@@ -562,8 +562,8 @@ def test_adr0006_filter_drops_sub_intrinsic_mid() -> None:
         _chain_row(bid=399.94, ask=399.94, strike=K, forward=F),  # mid = 399.94 < 400 + 0.05
         _chain_row(bid=401.00, ask=401.20, strike=K, forward=F),  # mid = 401.10 > 400.05 ✓
     ]
-    df = pd.DataFrame(rows)
-    kept = _adr0006_filter(df)
+    chain_df = pd.DataFrame(rows)
+    kept = _adr0006_filter(chain_df)
     assert len(kept) == 1
     assert kept.iloc[0]["bid"] == 401.00
 
@@ -575,8 +575,8 @@ def test_adr0006_filter_drops_mid_above_spot_plus_tick() -> None:
         _chain_row(bid=5_900.10, ask=5_900.20, strike=10.0, forward=F),  # mid = 5900.15 > F + 0.05
         _chain_row(bid=10.0, ask=10.2, strike=5_900.0, forward=F),  # ATM small premium ✓
     ]
-    df = pd.DataFrame(rows)
-    kept = _adr0006_filter(df)
+    chain_df = pd.DataFrame(rows)
+    kept = _adr0006_filter(chain_df)
     assert len(kept) == 1
     assert kept.iloc[0]["strike"] == 5_900.0
 
@@ -592,7 +592,7 @@ def test_adr0006_filter_drops_zero_bid_and_dead_contract() -> None:
         _chain_row(bid=10.0, ask=20.0, strike=5_900.0, forward=F),  # spread > 50% mid
         _chain_row(bid=10.0, ask=10.1, strike=5_900.0, forward=F),  # ✓
     ]
-    df = pd.DataFrame(rows)
-    kept = _adr0006_filter(df)
+    chain_df = pd.DataFrame(rows)
+    kept = _adr0006_filter(chain_df)
     assert len(kept) == 1
     assert kept.iloc[0]["ask"] == 10.1

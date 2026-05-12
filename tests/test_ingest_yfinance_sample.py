@@ -238,11 +238,11 @@ def test_canonical_schema_matches_real_parquet_if_present() -> None:
     if not candidates:
         pytest.skip("No data/raw/spx_chain_*.parquet present (R06 acquisition not run yet)")
 
-    df = pd.read_parquet(candidates[-1])
-    assert tuple(df.columns) == CANONICAL_CHAIN_COLUMNS
+    chain_df = pd.read_parquet(candidates[-1])
+    assert tuple(chain_df.columns) == CANONICAL_CHAIN_COLUMNS
     # SPX chain on a typical trading day spans thousands of rows
-    assert len(df) >= 1000, f"Expected ≥1000 rows on real SPX chain, got {len(df)}"
+    assert len(chain_df) >= 1000, f"Expected ≥1000 rows on real SPX chain, got {len(chain_df)}"
     # Acceptance criterion: parquet < 5 MB
     assert candidates[-1].stat().st_size < 5 * 1024 * 1024
     # Spot-check: bid/ask are floats, option_type ∈ {'C', 'P'}
-    assert set(df["option_type"].unique()) <= {"C", "P"}
+    assert set(chain_df["option_type"].unique()) <= {"C", "P"}

@@ -301,10 +301,10 @@ def evaluate_grid(
 
 def _ssvi_params_from_parquet(path: Path) -> SsviParams:
     """Reconstruct ``SsviParams`` from the Slice F1 parquet."""
-    df = pd.read_parquet(path)
-    if len(df) != 1:
-        raise ValueError(f"expected exactly 1 row in SSVI parquet {path}; got {len(df)}")
-    row = df.iloc[0]
+    ssvi_row_df = pd.read_parquet(path)
+    if len(ssvi_row_df) != 1:
+        raise ValueError(f"expected exactly 1 row in SSVI parquet {path}; got {len(ssvi_row_df)}")
+    row = ssvi_row_df.iloc[0]
     theta_raw = json.loads(row["theta"])
     quality_raw = json.loads(row["theta_quality"])
     theta = {date.fromisoformat(k): float(v) for k, v in theta_raw.items()}
@@ -390,19 +390,21 @@ def plot_surface_grid(
     fig.colorbar(im, ax=ax_heat, shrink=0.85, label="σ")
 
     # Cell annotations.
+    sigma_grid = pivot_sigma.to_numpy(dtype=float)
+    elig_grid = pivot_eligible.to_numpy(dtype=bool)
     for i in range(len(T_GRID_DAYS)):
         for j in range(len(K_GRID)):
-            sigma_val = float(pivot_sigma.iloc[i, j])
-            eligible = bool(pivot_eligible.iloc[i, j])
+            sigma_val = float(sigma_grid[i, j])
+            eligible = bool(elig_grid[i, j])
             if not eligible or not np.isfinite(sigma_val):
                 txt = "—"
-                colour = "black"
+                cell_colour = "black"
             else:
                 txt = f"{sigma_val:.3f}"
                 # White text on dark background, black on light.
                 norm_val = norm(sigma_val)
-                colour = "white" if norm_val < 0.55 else "black"
-            ax_heat.text(j, i, txt, ha="center", va="center", fontsize=7, color=colour)
+                cell_colour = "white" if norm_val < 0.55 else "black"
+            ax_heat.text(j, i, txt, ha="center", va="center", fontsize=7, color=cell_colour)
 
     # ---- Bottom-left: smiles ----
     cmap_smile = colormaps["plasma"]
@@ -411,14 +413,14 @@ def plot_surface_grid(
         elig_mask = sub["eligible"].to_numpy(dtype=bool)
         k_eligible = sub["k"].to_numpy()[elig_mask]
         sigma_eligible = sub["sigma"].to_numpy()[elig_mask]
-        colour = cmap_smile(i / max(1, len(T_GRID_DAYS) - 1))
+        line_colour = cmap_smile(i / max(1, len(T_GRID_DAYS) - 1))
         ax_smile.plot(
             k_eligible,
             sigma_eligible,
             marker="o",
             ms=4,
             lw=1.4,
-            color=colour,
+            color=line_colour,
             label=f"{T_days}d",
         )
     ax_smile.set_xlabel("k = log(K/F)")

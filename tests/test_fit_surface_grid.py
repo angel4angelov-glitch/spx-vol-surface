@@ -143,13 +143,13 @@ def test_evaluate_grid_returns_54_rows_with_exact_columns() -> None:
     """Exactly 54 = 9 × 6 rows, the exact ADR-0004 column set."""
     params = _make_params()
     chain = _make_chain([(d, 31) for d in T_GRID_DAYS])
-    df = evaluate_grid(params, chain)
-    assert df.shape[0] == 54, f"expected 54 rows, got {df.shape[0]}"
-    assert set(df.columns) == _expected_columns()
+    grid_df = evaluate_grid(params, chain)
+    assert grid_df.shape[0] == 54, f"expected 54 rows, got {grid_df.shape[0]}"
+    assert set(grid_df.columns) == _expected_columns()
     # One row per (k, T_days) combination — no duplicates, no missing.
-    assert df[["k", "T_days"]].drop_duplicates().shape[0] == 54
-    assert sorted(df["T_days"].unique().tolist()) == sorted(T_GRID_DAYS)
-    assert sorted(df["k"].unique().tolist()) == sorted(K_GRID)
+    assert grid_df[["k", "T_days"]].drop_duplicates().shape[0] == 54
+    assert sorted(grid_df["T_days"].unique().tolist()) == sorted(T_GRID_DAYS)
+    assert sorted(grid_df["k"].unique().tolist()) == sorted(K_GRID)
 
 
 # ---------------------------------------------------------------------------
@@ -195,10 +195,10 @@ def test_area_weights_attached_per_row() -> None:
     """Each output row carries the area weight that matches its k."""
     params = _make_params()
     chain = _make_chain([(d, 31) for d in T_GRID_DAYS])
-    df = evaluate_grid(params, chain)
+    grid_df = evaluate_grid(params, chain)
     expected_by_k = dict(zip(K_GRID, _area_weights().tolist(), strict=True))
     for k_val, w_val in expected_by_k.items():
-        sub = df.loc[df["k"] == k_val, "area_weight"].to_numpy()
+        sub = grid_df.loc[grid_df["k"] == k_val, "area_weight"].to_numpy()
         assert np.all(
             np.isclose(sub, w_val, atol=1e-12)
         ), f"area_weight at k={k_val}: {sub} != {w_val}"
@@ -214,8 +214,8 @@ def test_w_matches_pointwise_ssvi_w_to_1e_14() -> None:
     theta_by_days = {30: 0.04, 60: 0.06, 90: 0.08, 180: 0.12, 365: 0.18, 730: 0.30}
     params = _make_params(theta_by_days)
     chain = _make_chain([(d, 31) for d in T_GRID_DAYS])
-    df = evaluate_grid(params, chain)
-    for _idx, row in df.iterrows():
+    grid_df = evaluate_grid(params, chain)
+    for _idx, row in grid_df.iterrows():
         k = float(row["k"])
         T = float(row["T_years"])
         T_days = int(row["T_days"])
@@ -247,9 +247,9 @@ def test_w_non_decreasing_in_T_at_each_fixed_k() -> None:
     arb_metric = params.eta * (1.0 + abs(params.rho))
     assert arb_metric <= 2.0, f"test fixture violates Thm 4.1: {arb_metric}"
     chain = _make_chain([(d, 31) for d in T_GRID_DAYS])
-    df = evaluate_grid(params, chain)
+    grid_df = evaluate_grid(params, chain)
     for k_val in K_GRID:
-        sub = df.loc[df["k"] == k_val].sort_values("T_years")
+        sub = grid_df.loc[grid_df["k"] == k_val].sort_values("T_years")
         w_vals = sub["w"].to_numpy()
         diffs = np.diff(w_vals)
         assert np.all(diffs >= -1e-12), f"calendar arb violated at k={k_val}: w diffs = {diffs}"
@@ -284,8 +284,8 @@ def test_thin_strikes_near_k_minus_0_40_flagged_ineligible() -> None:
                 }
             )
     chain = pd.DataFrame(rows)
-    df = evaluate_grid(params, chain)
-    target = df.loc[(df["k"] == -0.40) & (df["T_days"] == 30)]
+    grid_df = evaluate_grid(params, chain)
+    target = grid_df.loc[(grid_df["k"] == -0.40) & (grid_df["T_days"] == 30)]
     assert len(target) == 1
     row = target.iloc[0]
     assert not bool(row["eligible"])
@@ -303,9 +303,9 @@ def test_grid_points_outside_reliable_theta_range_flagged_ineligible() -> None:
     → both ends ineligible with reason='outside_reliable_theta_range'."""
     params = _make_params({60: 0.06, 90: 0.08, 180: 0.12, 365: 0.18})
     chain = _make_chain([(d, 31) for d in T_GRID_DAYS])
-    df = evaluate_grid(params, chain)
+    grid_df = evaluate_grid(params, chain)
     for T_days in (30, 730):
-        sub = df.loc[df["T_days"] == T_days]
+        sub = grid_df.loc[grid_df["T_days"] == T_days]
         assert len(sub) == len(K_GRID)
         for _idx, row in sub.iterrows():
             assert not bool(
@@ -330,8 +330,8 @@ def test_bounds_error_caught_and_marked_as_eligibility_reason() -> None:
     # so the 365d row remains eligible to assert against below.
     chain = _make_chain([(d, 51) for d in (30, 60, 90, 180, 365, 500, 730)])
     # The call itself must not raise.
-    df = evaluate_grid(params, chain)
-    sub = df.loc[df["T_days"] == 730]
+    grid_df = evaluate_grid(params, chain)
+    sub = grid_df.loc[grid_df["T_days"] == 730]
     assert len(sub) == len(K_GRID)
     for _idx, row in sub.iterrows():
         assert not bool(row["eligible"])
@@ -340,7 +340,7 @@ def test_bounds_error_caught_and_marked_as_eligibility_reason() -> None:
         assert math.isnan(float(row["w"]))
         assert math.isnan(float(row["sigma"]))
     # The in-range 365d row should still be marked eligible (chain has 31 strikes).
-    in_range = df.loc[(df["T_days"] == 365) & (df["k"] == 0.0)].iloc[0]
+    in_range = grid_df.loc[(grid_df["T_days"] == 365) & (grid_df["k"] == 0.0)].iloc[0]
     assert bool(in_range["eligible"])
     assert in_range["eligibility_reason"] == "ok"
 

@@ -137,8 +137,12 @@ def fetch_spx_chain(
     function opens and closes its own ``wrds.Connection``.
     """
     sql = _build_chain_sql(quote_date)
-    owns_conn = db is None
-    conn: _WRDSConnection = _open_connection() if owns_conn else db
+    if db is None:
+        conn: _WRDSConnection = _open_connection()
+        owns_conn = True
+    else:
+        conn = db
+        owns_conn = False
     try:
         raw = conn.raw_sql(sql, params={"quote_date": quote_date})
     finally:

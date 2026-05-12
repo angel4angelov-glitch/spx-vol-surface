@@ -71,7 +71,7 @@ def _synth_slice_rows(
     w_true = svi_w(k_grid, truth)
     sigma_true = np.sqrt(np.maximum(w_true, 0.0) / T)
 
-    for i, (ki, Ki, si) in enumerate(zip(k_grid, K, sigma_true, strict=True)):
+    for _i, (_ki, Ki, si) in enumerate(zip(k_grid, K, sigma_true, strict=True)):
         price, flag = _bs_price(forward, float(Ki), T, float(si), discount)
         bid_price = price * (1.0 - half_spread_iv * float(si) * math.sqrt(T))
         ask_price = price * (1.0 + half_spread_iv * float(si) * math.sqrt(T))

@@ -665,9 +665,9 @@ def main(argv: list[str] | None = None) -> int:
     )
     args = parser.parse_args(argv)
 
-    df = pd.read_parquet(args.in_path)
-    expiry_ts = _pick_expiry(df, args.expiry)
-    raw_slice = df.loc[df["expiration"] == expiry_ts].copy()
+    chain_df = pd.read_parquet(args.in_path)
+    expiry_ts = _pick_expiry(chain_df, args.expiry)
+    raw_slice = chain_df.loc[chain_df["expiration"] == expiry_ts].copy()
     slice_df = _adr0006_filter(raw_slice)
 
     F = float(slice_df["forward"].iloc[0])
