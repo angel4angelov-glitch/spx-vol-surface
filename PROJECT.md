@@ -897,6 +897,43 @@ Week 1 is being delivered as thin vertical slices, not one horizontal sweep.
   strictly 13 columns; will be re-fetched via side-channel when F3
   acceptance needs the OptionMetrics IV as a comparator).
 
+### Week 6 status — WRDS smoke pull + G validation (7 dates, no code changes)
+
+- **Verdict: AMBER. Proceed to H with named caveats.** Full validation
+  report at [reports/g_validation_2024-06-28_2025-08-29.md](reports/g_validation_2024-06-28_2025-08-29.md).
+  The fit pipeline ran end-to-end on real multi-date WRDS data across a
+  14-month window; per-date artefacts and aggregate parquet
+  [data/processed/aggregate_2024-06-28_2025-08-29.parquet](data/processed/aggregate_2024-06-28_2025-08-29.parquet)
+  are clean for 6/7 fittable dates (ρ ∈ [−0.70, −0.57],
+  η ∈ [1.09, 1.35], γ ∈ [0.47, 0.51], strikingly consistent across the
+  window). The 7th date (**2024-06-28**) calibrates to a degenerate
+  SSVI (γ ≈ 0, η ≈ 162) and is caught by ADR-0003 Reversal Trigger 2
+  (Durrleman min g = −20.98 at 730d, Lee b_worst = 3.00). Trigger-2
+  fire rate 1/7 = 14.3% > 5% ADR-threshold but at n=7 is not
+  significant; H's ~500-date run is the right scope to determine
+  whether eSSVI escalation is mandated.
+- **WRDS data-availability cutoff surfaced.** OptionMetrics IvyDB US
+  returns 0 rows for 2025-09-30 and 2025-12-31 (and their prior trading
+  days). The cutoff sits between 2025-08-29 (available) and 2025-09-29
+  (unavailable) — a wider load-lag than ADR 0007's "typically a few
+  weeks" wording. 2025-09-30 → 2025-08-29 substitution applied;
+  2025-12-31 dropped. H's date-list construction must respect the
+  empirical cutoff at run time.
+- **Open follow-ups** (separate slices, not blockers for H):
+  (1) root-cause the 2024-06-28 degeneracy (multi-start spread?
+      σ-floor propagation despite ADR-0003's seed-quality guard?
+      mid-2024 SPX peculiarity?); (2) decide whether the SSVI
+      sufficient bound η·(1+\|ρ\|) ≤ 2 is informative enough on SPX
+      to keep as a fit-time warning (violated on 5/7 dates here, but
+      only 1 of those 5 fails the data-driven check too); (3) re-evaluate
+      the trigger-2 rate after H.
+- **No code changes in this slice.** Per slice contract, the pipeline
+  is exercised, not modified. Pre-existing `pytest -q -m "not slow and
+  not acceptance"` count unchanged. The R06 baseline for 2024-12-31 was
+  preserved as
+  [data/raw/spx_chain_2024-12-31_r06.parquet](data/raw/spx_chain_2024-12-31_r06.parquet)
+  before the fresh WRDS pull overwrote the canonical name.
+
 ---
 
 ## 6. Common Failure Modes (I have seen all of these)
