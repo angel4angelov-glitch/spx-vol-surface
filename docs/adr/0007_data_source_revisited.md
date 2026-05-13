@@ -3,6 +3,8 @@
 ## Status
 Accepted 2026-05-11. **Supersedes [ADR 0001](0001_data_source.md)** (Databento) for production. ADR 0001 stands as a record of the original decision and the candidate evaluation; this ADR replaces its Decision.
 
+**Amended 2026-05-13** after the WRDS-ingest slice empirically inspected the OptionMetrics tables: the *raw market chain* lives in `optionm.opprcd<YYYY>` (with `best_bid`, `best_offer`, `am_settlement`, `cp_flag`, `impl_volatility`), not in `optionm.stdopd<YYYY>` as originally written. `stdopd*` is the *standardised interpolated* dataset (no raw bid/ask, no `am_settlement` flag) and is unsuitable as the production input. References below corrected; the original table name was inferred from naming convention rather than schema inspection.
+
 ## Context
 ADR 0001 chose Databento as the production source on the (then-implicit) assumption of a £30–500 data budget. After Phase 0 a tighter constraint surfaced:
 
@@ -20,7 +22,7 @@ The Databento decision in ADR 0001 was sound for the assumed budget; with WRDS a
 **Primary production source**: OptionMetrics IvyDB US via WRDS.
 
 - Tables used:
-  - `optionm.stdopd<YYYY>` — Standard Option Price File (daily, per year)
+  - `optionm.opprcd<YYYY>` — Option Price File (raw market chain: `best_bid`, `best_offer`, `am_settlement`, `cp_flag`, `impl_volatility`; daily, per year). **Note**: an earlier draft of this ADR named `optionm.stdopd<YYYY>` here — that table is the *standardised interpolated* dataset and lacks raw bid/ask + `am_settlement`; it cannot serve as the production fit input.
   - `optionm.secprd<YYYY>` — Security Price File (underlying spot)
   - `optionm.zerocd<YYYY>` — Zero-coupon yield curve (discount curve fallback per ADR 0002)
   - `optionm.volsurfd<YYYY>` — pre-computed volatility surface (**validation only — never as input to fit**)
@@ -45,7 +47,7 @@ The Databento decision in ADR 0001 was sound for the assumed budget; with WRDS a
 
 **We must handle**:
 - WRDS Duo 2FA on first session per window (uni-enforced; `.pgpass` minimises but does not eliminate).
-- SAS column conventions in `stdopd*` (e.g., `am_settlement`, `cp_flag`, `best_bid`, `best_offer`, `impl_volatility`) — rename at ingest to canonical schema.
+- SAS column conventions in `opprcd*` (e.g., `am_settlement`, `cp_flag`, `best_bid`, `best_offer`, `impl_volatility`) — rename at ingest to canonical schema.
 - WRDS bandwidth: filter `where secid = <SPX>` server-side to keep transfers small. Do **not** pull full chain across all underlyings.
 - Reproducibility caveat: third parties without academic WRDS access cannot reproduce. Document in write-up.
 

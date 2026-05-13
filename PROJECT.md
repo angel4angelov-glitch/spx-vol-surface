@@ -790,6 +790,113 @@ Week 1 is being delivered as thin vertical slices, not one horizontal sweep.
   filtering — future ADR if H surfaces a pattern); WRDS ingest (next
   slice).
 
+### Week 5 status — WRDS production ingest landed (ADR 0007)
+
+- **Production ingest live: OptionMetrics IvyDB US via WRDS** now drives
+  `data/raw/`, replacing Slice A's hardcoded single-date scaffolding and
+  the R06 yfinance dev fallback for any work that needs real history.
+  [`src/volsurface/ingest/optionmetrics.py`](src/volsurface/ingest/optionmetrics.py)
+  exposes `fetch_chain(quote_date, conn=None, overwrite=False)` and
+  `fetch_underlying(quote_date, conn=None, overwrite=False)` with
+  cache-first semantics (existing `data/raw/spx_chain_<date>.parquet` =
+  hit unless `overwrite=True`), explicit `wrds.Connection` injection for
+  testability, and `_build_connection()` honouring `WRDS_USERNAME` from
+  env for headless use. `.pgpass`-cached auth; first session per Duo
+  window prompts the user's device.
+
+- **Spec correction — `opprcd<YYYY>`, not `stdopd<YYYY>`.** ADR 0007
+  lists `optionm.stdopd<YYYY>` as the source table; empirical inspection
+  on 2026-05-13 shows that table is the **standardised** options dataset
+  (`strike_price` ≡ `forward_price`, no `best_bid` / `best_offer` /
+  `volume` / `am_settlement` columns — an interpolated grid, not the
+  market chain). The real per-contract market chain lives in
+  `optionm.opprcd<YYYY>` (~381M rows for 2024), which is what this
+  module queries. SPX `secid = 108105` re-verified against
+  `optionm.secnmd` (issuer "CBOE S&P 500 INDEX"). ADR 0007's table list
+  will be amended in a follow-up; the module docstring carries the
+  correction inline so future readers see it at the call site.
+
+- **SQL projection + filters.** Server-side: `secid = 108105`,
+  `date = %(quote_date)s` (parameterised), `am_settlement = 0`
+  (PM-settled SPX only — drops AM-settled quarterlies that share the
+  secid but settle on the open), `cp_flag IN ('C', 'P')`, `best_bid > 0`,
+  `best_offer > best_bid` (drops stale-quote rows that would fail
+  preprocess anyway). Transform divides `strike_price / 1000`, fills
+  NaN `volume` / `open_interest` with 0, emits `last`, `bid_size`,
+  `ask_size` as null per the IvyDB-doesn't-expose convention. Output
+  is the canonical 13-column schema, dtype-exact match with the R06
+  yfinance parquet.
+
+- **CLI: [`scripts/fetch_wrds.py`](scripts/fetch_wrds.py).**
+  `--dates A,B,C` or `--date-range A:B --step {daily|weekly|monthly}`,
+  with `--overwrite`, `--no-underlying`, `--dry-run` (emits SQL without
+  connecting), `--verbose` (logs SQL of every executed query). Fail-soft
+  per date: a single failure logs and continues; summary line
+  `attempted=N cache=N pulled=N failed=N` at the end. Exits 0 on full
+  success, 1 if any date failed.
+
+- **Tests** — [`tests/test_ingest_optionmetrics.py`](tests/test_ingest_optionmetrics.py)
+  rebuilt to the T1–T9 contract from the slice spec, plus the transform-
+  layer smoke tests preserved from Slice A.
+  - T1 mocked-connection schema (exact `CANONICAL_CHAIN_COLUMNS` match).
+  - T2 cache-first (mock raises on raw_sql; second call still succeeds).
+  - T3 `overwrite=True` re-issues SQL.
+  - T4 SQL filter pinning (`opprcd2024`, `secid = 108105`,
+    `am_settlement = 0`, `cp_flag IN ('C', 'P')`, `best_bid > 0`,
+    `best_offer > best_bid`, `%(quote_date)s` parameterised).
+  - T5 `fetch_underlying` shape: one row, `(underlying_symbol,
+    quote_date, spot)`, queries `secprd<YYYY>`.
+  - T6 round-trip parity vs the on-disk R06 `spx_chain_2024-12-31.parquet`
+    (same columns, same dtypes).
+  - T7 non-trading-day → `ValueError("non-trading-day or unavailable…")`.
+  - T8 (gated `WRDS_INTEGRATION=1`) live pull of 2024-09-30 against
+    WRDS — **passed in 4.7 s during slice build, chain rows > 100,
+    canonical schema confirmed**.
+  - T9 CLI `--dry-run` subprocess test: stdout contains exact SQL,
+    no parquets written.
+
+  Total: 28 in this file (27 default + 1 gated), all green.
+  `pytest.importorskip("wrds")` at module top means CI without WRDS
+  installed *skips* the file rather than erroring on collection.
+
+- **Live end-to-end pull.**
+  `python scripts/fetch_wrds.py --dates 2024-09-30` →
+  [`data/raw/spx_chain_2024-09-30.parquet`](data/raw/spx_chain_2024-09-30.parquet)
+  (15,369 rows, 7,792 calls / 7,577 puts, 0.26 MB) and
+  [`data/raw/spx_underlying_2024-09-30.parquet`](data/raw/spx_underlying_2024-09-30.parquet)
+  (spot = 5762.48). Canonical 13-column schema, dtypes match R06 exactly.
+
+- **WRDS vs R06 validation on 2024-12-31.** Saved a WRDS pull of the
+  same date as
+  [`data/raw/spx_chain_2024-12-31_wrds.parquet`](data/raw/spx_chain_2024-12-31_wrds.parquet)
+  alongside the existing R06 yfinance reference (kept untouched).
+  Findings:
+  - **Schema parity: perfect** — same 13 columns, identical dtypes.
+  - **Row counts: WRDS 15,940 vs R06 24,608.** Difference is the AM/PM
+    settlement mix: R06 includes both, WRDS keeps PM only by design
+    (`am_settlement = 0`). All 42 WRDS expiries ⊆ 56 R06 expiries; the
+    14 extra R06 expiries are AM-settled quarterlies the filter drops.
+  - **Bid/ask agreement on the 15,940 PM-settled (exp, strike, type)
+    intersection**: median diff 0.00 exact on both bid and ask; mean
+    diff ≈ $0.29 (driven by a handful of deep-ITM rows where yfinance's
+    snapshot drifted from IvyDB's daily close); max diff $10.60. R06
+    has duplicate AM+PM rows at some (exp, strike, type) keys, which
+    inflates the matched-row count to 16,133 (101.2%) when joined.
+  - **Conclusion**: the WRDS chain is a strict-subset, schema-clean
+    refinement of the R06 chain. Existing downstream code (preprocess,
+    fit, gate, orchestrator) consumes both without forking.
+
+- **Out of scope for this slice**: Cboe Options cross-validation (ADR
+  0007 validation source — separate slice); bulk multi-year backfill
+  over a fixed date list (Slice H); Greeks ingest from `opprcd`
+  (delta/gamma/theta/vega fields exist but unused for surface fitting);
+  `zerocd<YYYY>` discount-curve fallback per ADR 0002 §4 (added only
+  when parity extraction fails); `volsurfd<YYYY>` reference surface
+  (validation-only per ADR 0007, separate slice); `impl_volatility`
+  cross-check as `iv_omx` column (deferred — keeping canonical schema
+  strictly 13 columns; will be re-fetched via side-channel when F3
+  acceptance needs the OptionMetrics IV as a comparator).
+
 ---
 
 ## 6. Common Failure Modes (I have seen all of these)
