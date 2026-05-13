@@ -978,6 +978,22 @@ Week 1 is being delivered as thin vertical slices, not one horizontal sweep.
   passes on markdown + text artefacts only; ruff / mypy / pytest
   baselines unchanged.
 
+### Week 7 status — Slice H phase 1: WRDS bulk pull (500 dates, no code changes)
+
+- **Phase 1 complete.** All 500 NYSE trading days in the H window
+  (2023-09-01 → 2025-08-29) have both chain and underlying parquets
+  on disk under [`data/raw/`](data/raw/) — `attempted=500 cache=7
+  pulled=493 failed=0`. Wall-clock 3 min 3 sec (single Duo push at
+  session start; no mid-run re-prompt). Two independent tallies (disk
+  glob vs log grep) agree exactly; spot-check on three random dates
+  (2025-08-14, 2025-02-13, 2024-10-29) confirmed canonical 13-column
+  chain schema + 1-row underlying. Verdict **READY for phase 2**;
+  status report at [reports/h_phase1_status.md](reports/h_phase1_status.md).
+- **Phase 2 queued.** Orchestrator overnight run
+  (`scripts/run_pipeline.py --auto-discover`) + post-run validation
+  against the four ADR 0009 §5 escalation thresholds is the next slice;
+  indicative wall-clock ~10.5 h serial per ADR 0009.
+
 ---
 
 ## 6. Common Failure Modes (I have seen all of these)
