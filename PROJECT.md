@@ -934,6 +934,50 @@ Week 1 is being delivered as thin vertical slices, not one horizontal sweep.
   [data/raw/spx_chain_2024-12-31_r06.parquet](data/raw/spx_chain_2024-12-31_r06.parquet)
   before the fresh WRDS pull overwrote the canonical name.
 
+### Week 6 status — pre-H decisions slice (ADR 0009 + 2024-06-28 investigation)
+
+- **AMBER → GREEN-to-proceed.** The three named caveats from the
+  WRDS-validation AMBER verdict are settled in
+  [ADR 0009](docs/adr/0009_h_production_run.md): date window
+  2023-09-01 → 2025-08-29 (500 NYSE trading days, bounded by the
+  empirical IvyDB cutoff), serial-overnight execution, existing
+  per-date directory layout, fail-soft idempotent re-runs, and four
+  named post-H escalation thresholds tied to ADR 0003 / 0008 reversal
+  triggers (trigger-2 fire rate > 25% → eSSVI escalation; F1 failure
+  rate > 5% → multi-start hardening; gate rejection rate > 10% →
+  parity `MIN_PAIRS` revisit; 5–25% trigger-2 → documented limitation,
+  PCA filters via `trigger_2_fired == False`).
+- **2024-06-28 root cause identified** at
+  [research/2024-06-28_investigation.md](research/2024-06-28_investigation.md).
+  Pathology is *not* in the chain (40 raw expiries, 36 fittable — the
+  highest count in the WRDS-smoke run) and *not* in the multi-start
+  (5 L-BFGS-B seeds, none near the degenerate basin — the basin is
+  reached by genuine descent on a degenerate objective). The
+  load-bearing failure is the ADR-0003 §43 seed-quality guard's
+  left-zero-order extrapolation fallback on calm-vol days where 13
+  consecutive long-end slices σ-peg, replicating a single θ value
+  across 14 maturities (T ≈ 41d → 367d) and starving SSVI of any
+  long-end curvature to fit. Trigger-2 fires correctly on the
+  resulting butterfly arbitrage. Action for H: accept as known failure
+  mode, expect 5–15% similar fires across the H window during
+  sustained low-vol regimes; guard-fallback hardening (log-linear or
+  power-law extrapolation in T from the last two reliable tenors) is
+  appropriately scoped out and gated on the H fire rate.
+- **Explicit date list** committed at
+  [config/h_run_dates.txt](config/h_run_dates.txt) — 500 NYSE trading
+  days generated via `pandas.bdate_range` minus the NYSE-specific
+  holiday calendar (US Federal minus Columbus / Veterans Day, plus
+  Good Friday, plus the 2025-01-09 Jimmy Carter National Day of
+  Mourning). Verified three ways: pandas (500), numpy `busday_count`
+  (500), file-line count (500). Path B (NYSE calendar) used rather
+  than Path A (WRDS `secprd*` query) to avoid a Duo prompt on a
+  one-off generation; every NYSE trading day in this window is
+  expected to have IvyDB coverage given the empirically observed
+  2025-08-29 cutoff. H is the next slice.
+- **No code changes in this slice either.** Pre-commit run-all
+  passes on markdown + text artefacts only; ruff / mypy / pytest
+  baselines unchanged.
+
 ---
 
 ## 6. Common Failure Modes (I have seen all of these)
