@@ -989,10 +989,41 @@ Week 1 is being delivered as thin vertical slices, not one horizontal sweep.
   (2025-08-14, 2025-02-13, 2024-10-29) confirmed canonical 13-column
   chain schema + 1-row underlying. Verdict **READY for phase 2**;
   status report at [reports/h_phase1_status.md](reports/h_phase1_status.md).
-- **Phase 2 queued.** Orchestrator overnight run
-  (`scripts/run_pipeline.py --auto-discover`) + post-run validation
-  against the four ADR 0009 §5 escalation thresholds is the next slice;
-  indicative wall-clock ~10.5 h serial per ADR 0009.
+- **Phase 2 complete.** Orchestrator end-to-end run on all 501
+  disk-resident SPX chains finished
+  2026-05-13 23:03 BST. Aggregate parquet at
+  [`data/processed/aggregate_2023-09-01_2025-08-29.parquet`](data/processed/aggregate_2023-09-01_2025-08-29.parquet)
+  and 6-panel plot at
+  [`plots/aggregate_2023-09-01_2025-08-29.png`](plots/aggregate_2023-09-01_2025-08-29.png).
+  500 fitted (per `result.json` `success=True`), 1 ADR-0008
+  gate-rejected (the 2026-05-08 R06 carry-over, expected behaviour),
+  0 F1/F2/F3 failures. Wall-clock ~7 h 10 min split across two runs
+  after the first was SIGKILL'd at hour ~4 (macOS sleep/memory
+  pressure, masked by the `tee` pipe's exit code); idempotency cache
+  picked up cleanly on resume.
+- **Post-run verdict: AMBER**, proceed to Slice I with the canonical
+  `trigger_2_fired == False` filter (per
+  [ADR 0009 §5 item 4](docs/adr/0009_h_production_run.md#5-post-run-escalation-thresholds)).
+  None of the four ADR-0009 escalation thresholds is crossed:
+  trigger-2 22.8 % is inside the 5–25 % documented-limitation band
+  (not above the 25 % eSSVI-escalation line); F1-convergence 0 % is
+  well under the 5 % multi-start-hardening line; gate-rejection 0.2 %
+  is well under the 10 % parity-regression-revisit line. Full audit
+  with verification-loop two-path numbers at
+  [reports/h_run_2023-09-01_2025-08-29.md](reports/h_run_2023-09-01_2025-08-29.md).
+- **The 2024-06-28 σ-floor failure mode is wider than the
+  investigation predicted** — 22.8 % trigger-2 rate vs. its 5–15 %
+  window-aware guess. The mechanism is correctly diagnosed (98.2 % of
+  trigger-2 fires co-occur with at least one σ-floor `unreliable`
+  seed flag; 130 degenerate-γ fits clustered through late-2023 / early
+  & mid-2024 calm-vol stretches). The guard-fallback hardening
+  remains a separately-scoped follow-up slice; H produces a clean
+  PCA-ready dataset (386 non-triggered surfaces) regardless and
+  unblocks Slice I.
+- **No code changes in this slice either.** `logs/` added to
+  `.gitignore` (orchestrator log is local-only artefact). `pytest -q
+  -m "not slow and not acceptance"` baseline unchanged: 1267 passed,
+  157 skipped, 16 deselected, 3 xfailed.
 
 ---
 

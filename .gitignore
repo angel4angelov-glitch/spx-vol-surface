@@ -36,6 +36,9 @@ reports/figures/
 # Plots — outputs are reproducible
 plots/
 
+# Run logs — orchestrator / WRDS-pull logs, reproducible artefacts only
+logs/
+
 # Secrets
 .env
 .env.local
