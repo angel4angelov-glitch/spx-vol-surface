@@ -35,6 +35,8 @@ dev = [
     # statsmodels: ADF test (adfuller) wrapped by volsurface.dynamics.stationarity.
     # Introduced by Slice pre-I (ADR 0010); dev-time analysis only, not in the production pipeline.
     "statsmodels~=0.14",
+    # SciencePlots: matplotlib journal-style rcParams. Slice J1 viz module.
+    "SciencePlots~=2.1",
 ]
 
 [tool.setuptools.packages.find]
@@ -65,12 +67,15 @@ ignore = ["E501"]  # line length handled by formatter
 "src/volsurface/dynamics/pca.py" = ["N803", "N806"]
 "scripts/check_pca_inputs.py" = ["N803", "N806"]
 "scripts/run_pca.py" = ["N803", "N806"]
+"scripts/plot_ssvi_surface.py" = ["N803", "N806"]
 "tests/test_pricing_*" = ["N802", "N803", "N806"]
 "tests/test_pipeline_*" = ["N802", "N803", "N806"]
 "tests/test_preprocess_*" = ["N802", "N803", "N806"]
 "tests/test_fit_*" = ["N802", "N803", "N806"]
 "tests/test_acceptance.py" = ["N802", "N806"]
 "tests/test_dynamics_pca.py" = ["N802", "N803", "N806"]
+"tests/test_viz_style.py" = ["N802"]
+"tests/test_plot_ssvi_surface.py" = ["N802"]
 
 [tool.ruff.format]
 quote-style = "double"

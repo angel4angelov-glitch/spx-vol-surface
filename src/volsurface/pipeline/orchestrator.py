@@ -676,6 +676,10 @@ def _plot_aggregate(aggregate_df: pd.DataFrame, out_path: Path) -> None:
     from matplotlib import colormaps
     from matplotlib.colors import Normalize
 
+    from volsurface.viz.style import apply_style
+
+    apply_style()
+
     if len(aggregate_df) == 0:
         logger.warning("aggregate plot skipped — empty dataframe")
         return

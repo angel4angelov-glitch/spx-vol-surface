@@ -1144,6 +1144,52 @@ Week 1 is being delivered as thin vertical slices, not one horizontal sweep.
   (1272 from Slice pre-I + 8 new from Slice I), 157 skipped, 16
   deselected, 3 xfailed.
 
+### Week 9 / 10 status — Slice J1: industry-grade plot infrastructure
+
+- **Verdict READY for Slice J2 (documentation + CV-blurb fill).** The
+  six PNGs the J2 case study will embed are written to
+  [docs/figures/](docs/figures/) and visually signed off.
+- **New module** [src/volsurface/viz/style.py](src/volsurface/viz/style.py)
+  is the single source of truth for matplotlib styling across the repo.
+  `apply_style()` is idempotent within a process, layers a project
+  override (Wong colour-blind-safe palette, Computer Modern mathtext,
+  serif font with cross-platform fallback chain, 300 dpi save, light
+  grey dashed gridlines, no top/right 2D spines) on top of a SciencePlots
+  base layer when available (three-tier fallback:
+  `['science', 'no-latex']` → `['science']` → mpl default), and
+  degrades gracefully when SciencePlots is missing. 5 unit tests at
+  [tests/test_viz_style.py](tests/test_viz_style.py) cover idempotency,
+  forced reapply, reset, ImportError fallback, and palette invariants.
+- **New script** [scripts/plot_ssvi_surface.py](scripts/plot_ssvi_surface.py)
+  produces three layouts of the 2024-12-31 SSVI calibration
+  (ρ = −0.617, η = 1.285, γ = 0.489 to 3 sig figs):
+  3D surface with white-on-viridis wireframe overlay at
+  `elev=25, azim=-55` (picked after a four-angle visual sweep —
+  both skew and term-structure flattening visible without occluding
+  the z-axis labels), 2D smile-by-tenor cross-sections in the
+  viridis-derived `TENOR_PALETTE`, and the side-by-side hero figure.
+  4 smoke tests at
+  [tests/test_plot_ssvi_surface.py](tests/test_plot_ssvi_surface.py).
+- **Three existing case-study plots regenerated through `apply_style()`**
+  and moved to [docs/figures/](docs/figures/) for visual consistency:
+  `no_arb_2024-12-31.png`, `aggregate_2023-09-01_2025-08-29.png`, and
+  `pca_summary.png`. The three injection points live in
+  [src/volsurface/fit/no_arbitrage.py](src/volsurface/fit/no_arbitrage.py),
+  [src/volsurface/pipeline/orchestrator.py](src/volsurface/pipeline/orchestrator.py),
+  and [scripts/run_pca.py](scripts/run_pca.py) — each as a single
+  `apply_style()` call at the top of the plot helper, no other logic
+  touched.
+- **SciencePlots added to `[project.optional-dependencies].dev`** in
+  [pyproject.toml](pyproject.toml) (`SciencePlots~=2.1`). The macOS dev
+  box has no LaTeX install, so the no-latex tier is exercised on this
+  machine; Linux CI exercises the same path until a LaTeX install is
+  added to the image (not planned).
+- Slice J2 (README rewrite + 2024-12-31 case study + FX extension + CV
+  blurb fill) consumes the six committed PNGs in a separate slice.
+- `pytest -q -m "not slow and not acceptance"` baseline: 1289 passed
+  (1280 from Slice I + 5 viz tests + 4 plot smoke tests), 157 skipped,
+  16 deselected, 3 xfailed.
+
 ---
 
 ## 6. Common Failure Modes (I have seen all of these)

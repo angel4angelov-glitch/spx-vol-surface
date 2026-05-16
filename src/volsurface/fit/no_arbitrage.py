@@ -423,6 +423,10 @@ def plot_no_arb_diagnostics(
     import matplotlib.pyplot as plt
     from matplotlib import colormaps
 
+    from volsurface.viz.style import apply_style
+
+    apply_style()
+
     theta_at = _theta_interpolator(ssvi_params)
     rho, eta, gamma = ssvi_params.rho, ssvi_params.eta, ssvi_params.gamma
 

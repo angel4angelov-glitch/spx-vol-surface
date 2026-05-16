@@ -152,6 +152,10 @@ def _make_summary_plot(
     reconstruction_date_idx: int,
 ) -> None:
     """4-panel summary plot."""
+    from volsurface.viz.style import apply_style
+
+    apply_style()
+
     fig = plt.figure(figsize=(14, 11))
 
     # Panel 1 (top-left): scree
