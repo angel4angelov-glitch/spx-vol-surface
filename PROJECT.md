@@ -1076,6 +1076,74 @@ Week 1 is being delivered as thin vertical slices, not one horizontal sweep.
   (1267 from the H phase 2 baseline + 5 new from Slice pre-I), 157
   skipped, 16 deselected, 3 xfailed.
 
+### Week 8 / 9 status — Slice I: PCA decomposition
+
+- **Verdict READY for Slice J write-up.** Results report at
+  [reports/pca_results.md](reports/pca_results.md). The Slice-I PCA fits
+  on the [ADR-0004-amended](docs/adr/0004_pca_grid.md) 18-cell sub-grid
+  (95 %-per-cell-coverage restriction from the pre-I empirical table;
+  354-date balanced panel out of 386 H-clean dates, loss 8.3 %) and
+  selects **K = 2 components**, reaching 94.0 % cumulative variance
+  (PC1 = 84.6 %, PC2 = 9.3 %; PC3 = 4.9 %, PC4 = 0.5 %, PC5 = 0.3 %
+  retained in the result parquet for forensic depth). Verification-loop
+  pass-2: independent SVD path agrees with the primary eigh path on
+  eigenvalues to 6.6 × 10⁻¹⁸ and on absolute loadings to 2.1 × 10⁻¹⁰
+  (tolerance: 1e-10 / 1e-8 — both well inside).
+- **Factor naming**: PC1 = **Level** (`sign_ratio = 1.000`, every entry
+  same sign), PC2 = **Term** (`corr_T = −0.55`, front-month dominant),
+  PC3 = **Skew** (`corr_k = −0.95`, put-side loaded). The PC2/PC3
+  ordering **inverts** the Cont & da Fonseca canonical SPX (Level /
+  Skew / Term) — a substantive finding for the Slice J write-up, but
+  not a defect. Plausible drivers documented in
+  [reports/pca_results.md §C](reports/pca_results.md): calm-vol horizon
+  + sub-grid asymmetry (7 strikes × 4 tenors, broader term-cross-section
+  than moneyness cross-section at most tenors).
+- **One substantive deviation from ADR 0005 surfaces here**: Slice I
+  implements `Δ log σ` + area-weighted covariance (Cont & da Fonseca
+  canonical per the slice's user-spec), not [ADR 0005](docs/adr/0005_differencing_stationarity.md)'s
+  `Δw` + correlation-matrix primary. Both are defensible. Whether to
+  re-run as the project's canonical artefact is a Slice J decision —
+  the `Δw` variant is no-arb-native and feeds the week-10 stress-recheck
+  composition one step shorter. Tagged in
+  [reports/pca_results.md §verdict](reports/pca_results.md#verdict) item 1.
+- **ADR 0004 amended (2026-05-16)** with a dated block at the top
+  documenting the empirical 18-cell sub-grid (full list + cell-presence
+  table) and a 5th Reversal Trigger covering the case where a longer-
+  window re-run still drops below 27 cells (= 50 % of the original
+  54-cell spec).
+- **New module** [src/volsurface/dynamics/pca.py](src/volsurface/dynamics/pca.py)
+  ([`PcaInputs`](src/volsurface/dynamics/pca.py),
+  [`PcaResult`](src/volsurface/dynamics/pca.py), `area_weights`,
+  `build_inputs`, `fit_pca`, plus the `_fit_pca_via_svd` cross-check
+  path). Pure functions + frozen dataclasses, no I/O beyond
+  `build_inputs`. Sign convention: each eigenvector's largest-absolute-
+  value entry is positive (with factor scores flipped consistently so
+  reconstruction is preserved). Tested at
+  [tests/test_dynamics_pca.py](tests/test_dynamics_pca.py) T1–T7
+  covering synthetic 3-factor recovery, area-weight hand-calculation,
+  K-selection across `(target, max_k)` combinations, sign convention +
+  reconstruction sanity, frozen-dataclass guard, real-data smoke, and
+  the eigh-vs-SVD numerical cross-check (T7 hits 1e-10 / 1e-8 in CI on
+  random synthetic input).
+- **CLI** [scripts/run_pca.py](scripts/run_pca.py) loads the H aggregate,
+  fits, persists
+  [data/processed/pca_result.parquet](data/processed/pca_result.parquet)
+  (long-form (component × cell) loadings + weights + eigenvalues + EVR)
+  and
+  [data/processed/pca_factor_scores.parquet](data/processed/pca_factor_scores.parquet)
+  (`(353 × K)` factor scores), and emits a 4-panel summary plot at
+  [plots/pca_summary.png](plots/pca_summary.png) (scree + top-3 loading
+  heatmaps + factor-score time series + per-date reconstruction sanity).
+- **Top-5 |f1| dates** (no FOMC overlap): 2023-10-20 / 2023-10-23
+  (Middle East war-week spike + reverse), 2025-01-07 / 2025-01-08 (early
+  2025 rebound + reverse), 2024-10-29 (pre-election positioning). The
+  spike–reverse-next-day pattern is the canonical first-difference
+  fingerprint and a clean cross-check on the PCA's mean-centred-
+  increment construction.
+- `pytest -q -m "not slow and not acceptance"` baseline: 1280 passed
+  (1272 from Slice pre-I + 8 new from Slice I), 157 skipped, 16
+  deselected, 3 xfailed.
+
 ---
 
 ## 6. Common Failure Modes (I have seen all of these)

@@ -3,6 +3,51 @@
 ## Status
 Accepted on 2026-05-11.
 
+**Amended 2026-05-16** after [Slice I](../../PROJECT.md) computed the per-cell coverage of the
+ADR-0004 54-cell grid against the 386 H-clean surfaces ([commit `a48b073`](../../reports/pre_i_validation.md#section-1--surface-grid-integrity)):
+the 730d tenor is empty on every clean date (data-window constraint — H ends
+2025-08-29 from a 2023-09-01 start, so every 2-year tenor in the latter half of
+H falls outside available IvyDB expiries), the 365d tenor is sparse (max 35/386
+≈ 9 %), and at every other tenor the wide-wing strikes (`k = ±0.30` / `±0.40`
+on the 30d/60d rows; `k = +0.15` / `+0.20` on most rows) thin out below the
+95 %-coverage threshold the slice adopted. **Effective Slice-I PCA sub-grid: 18
+cells** — listed below — yielding a 354-date balanced panel after dropping the
+32 dates where any of those 18 cells lacks a finite log-σ. The original 54-cell
+specification is retained as the target for longer-window re-runs (see "Reversal
+trigger 5" added below).
+
+Restricted cell set (`(k, T_days)`, in canonical k-then-T order):
+
+| Strike `k` \\ Tenor `T_days` | 30 | 60 | 90 | 180 |
+|---:|:-:|:-:|:-:|:-:|
+| −0.30 |   |   | ✓ |   |
+| −0.20 |   | ✓ | ✓ | ✓ |
+| −0.10 | ✓ | ✓ | ✓ | ✓ |
+|  0.00 | ✓ | ✓ | ✓ | ✓ |
+| +0.05 | ✓ | ✓ | ✓ | ✓ |
+| +0.10 |   |   | ✓ |   |
+| +0.15 |   |   | ✓ |   |
+
+This is **not** an ADR-0004 reversal — the grid *coordinates* are unchanged.
+It is a per-dataset realisability constraint Slice I documents in its setup
+([`reports/pca_results.md` §A](../../reports/pca_results.md)) and ADR 0010
+already acknowledged in
+[§"We must handle"](0010_pca_inputs.md#we-must-handle). The area-weight
+convention from the original Decision (k-axis half-step) is applied to the
+**sorted unique k values present in the retained set**, not to the full
+9-strike axis: each retained cell's weight is the half-step against its
+in-set k-neighbours, T-axis unweighted. Dropped k's donate their moneyness
+coverage to their nearest retained neighbours, and the sub-grid weights sum
+to `k_max_retained − k_min_retained` (a clean Riemann partition of the
+*retained* moneyness interval). PCA loadings are invariant to a uniform
+rescaling of the covariance, so the dimensional offset from
+`K_GRID[-1] − K_GRID[0]` is immaterial; the local relative weighting between
+cells is what governs loading shape, and that is set by the actual k-spacing
+the slice operates on. The original full-axis half-step convention codified
+in [`src/volsurface/fit/surface_grid.py:_area_weights`](../../src/volsurface/fit/surface_grid.py)
+remains the right choice for the surface-grid artefact (which is a frozen
+per-date emit on the full grid) and is unchanged by this amendment.
+
 ## Context
 
 PCA on the surface dynamics ([PROJECT.md §5 week 9](../../PROJECT.md)) requires the surface evaluated on a **fixed** grid every day, so that across days each grid point measures the same risk-content option. The grid choice is **not** invariant: PCA loadings, variance shares, and even the canonical "level / skew / curvature" interpretation depend on the coordinate system ([research/dynamics_notes.md §5](../../research/dynamics_notes.md), [PROJECT.md §6 anti-pattern #7](../../PROJECT.md)).
@@ -70,3 +115,4 @@ Identical procedure, separate output. Reported alongside log-moneyness PCA in [P
 2. **PC1 variance share > 90% on the correlation-matrix PCA** ([ADR 0005](0005_differencing_stationarity.md) primary) across most windows. ([research/dynamics_notes.md §4 reports 75–90% on `Δ log σ`](../../research/dynamics_notes.md); the correlation-matrix on `Δw` should land in a similar range — see [ADR 0005 §8 audit](0005_differencing_stationarity.md).) Above 90% suggests grid is too coarse OR insufficient differencing (residual unit root — see [ADR 0005 Reversal Trigger 1](0005_differencing_stationarity.md)); diagnose the latter first before re-parameterising the grid.
 3. **A grid point falls outside the SSVI calibration range on > 10% of dates** at any maturity. Either narrow the moneyness range (drop the failing extremes) or relax the eligibility gate explicitly — do not silently extrapolate.
 4. **Scope expands to single-name options** ([PROJECT.md §3.1](../../PROJECT.md) stretch). Single-name smiles are wider, shifted, and event-driven; the SPX-calibrated `k`-range is unlikely to be the right grid. Re-derive per-underlying.
+5. **Sub-grid restriction extended to drop ≥ 50 % of the original 54-cell specification.** Slice I already restricts to 18 cells on the H window — a 67 % drop driven by the 730d-empty / 365d-sparse data-window constraint. If a follow-up slice runs PCA on a longer window where the same restriction logic still drops below 27 cells, the grid is too aggressive *for the data this project ships against*. Either narrow the specification (drop the long-end tenors from the canonical grid) or re-source data with longer history. Re-running on a 2018–2025 window is the obvious test; until then the 18-cell sub-grid is the operational reality.

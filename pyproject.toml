@@ -62,12 +62,15 @@ ignore = ["E501"]  # line length handled by formatter
 "src/volsurface/fit/surface_grid.py" = ["N803", "N806"]
 "src/volsurface/fit/no_arbitrage.py" = ["N803", "N806"]
 "src/volsurface/pipeline/*" = ["N803", "N806"]
+"src/volsurface/dynamics/pca.py" = ["N803", "N806"]
 "scripts/check_pca_inputs.py" = ["N803", "N806"]
+"scripts/run_pca.py" = ["N803", "N806"]
 "tests/test_pricing_*" = ["N802", "N803", "N806"]
 "tests/test_pipeline_*" = ["N802", "N803", "N806"]
 "tests/test_preprocess_*" = ["N802", "N803", "N806"]
 "tests/test_fit_*" = ["N802", "N803", "N806"]
 "tests/test_acceptance.py" = ["N802", "N806"]
+"tests/test_dynamics_pca.py" = ["N802", "N803", "N806"]
 
 [tool.ruff.format]
 quote-style = "double"
