@@ -32,6 +32,9 @@ dev = [
     # wrds: WRDS Postgres client. Production data path per ADR 0007 (OptionMetrics IvyDB US).
     # Requires institutional WRDS subscription + Duo 2FA + .pgpass cache for headless use.
     "wrds>=3.2",
+    # statsmodels: ADF test (adfuller) wrapped by volsurface.dynamics.stationarity.
+    # Introduced by Slice pre-I (ADR 0010); dev-time analysis only, not in the production pipeline.
+    "statsmodels~=0.14",
 ]
 
 [tool.setuptools.packages.find]
@@ -59,6 +62,7 @@ ignore = ["E501"]  # line length handled by formatter
 "src/volsurface/fit/surface_grid.py" = ["N803", "N806"]
 "src/volsurface/fit/no_arbitrage.py" = ["N803", "N806"]
 "src/volsurface/pipeline/*" = ["N803", "N806"]
+"scripts/check_pca_inputs.py" = ["N803", "N806"]
 "tests/test_pricing_*" = ["N802", "N803", "N806"]
 "tests/test_pipeline_*" = ["N802", "N803", "N806"]
 "tests/test_preprocess_*" = ["N802", "N803", "N806"]

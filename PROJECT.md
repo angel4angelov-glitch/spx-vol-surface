@@ -1025,6 +1025,57 @@ Week 1 is being delivered as thin vertical slices, not one horizontal sweep.
   -m "not slow and not acceptance"` baseline unchanged: 1267 passed,
   157 skipped, 16 deselected, 3 xfailed.
 
+### Week 8 status — Slice pre-I: PCA input validation + ADR 0010
+
+- **Verdict READY for Slice I.** Pre-flight report at
+  [reports/pre_i_validation.md](reports/pre_i_validation.md)
+  confirms surface-grid integrity on all 386 H-clean dates structurally
+  (54 rows, no unexpected NaN). ADF on first differences of log σ
+  Holm-rejects the unit root on every cell tested (35 / 35 at α=0.05),
+  empirically confirming
+  [ADR 0005](docs/adr/0005_differencing_stationarity.md)'s differencing
+  mandate. Selection-bias characterisation of the 114 trigger-2-excluded
+  dates is documented; the excluded set concentrates in Apr / Jun / Jul
+  (2–3× the included rate) — the calm-vol-stretch fingerprint already
+  named by [H §C](reports/h_run_2023-09-01_2025-08-29.md#section-c-f1-parameter-stability-at-scale)
+  and the [2024-06-28 investigation](research/2024-06-28_investigation.md).
+- **Two input-space findings landed in
+  [ADR 0010](docs/adr/0010_pca_inputs.md)** rather than blocking:
+  (1) **log-σ levels are also stationary** on this 2-year window
+  (35 / 35 Holm-rejected) — the opposite of ADR 0005's
+  "near-unit-root on levels" expectation. Horizon-dependent (no regime
+  break in-sample); ADR 0005's mandate stands on no-arb-native and
+  stress-reconstruction grounds, but Reversal Trigger 3 in ADR 0010
+  names the re-derivation requirement if the window is ever extended
+  across a regime break.
+  (2) **The ADR-0004 54-cell grid is not directly realisable**: the
+  730d tenor is empty for the entire H window (data-window constraint)
+  and the 365d tenor has < 10 % coverage. Slice I owns the sub-grid
+  restriction; the obvious candidate is the 30 / 60 / 90 / 180-day
+  tenor strip (4 × 9 = 36 cells, ~30 eligible on > 95 % of dates).
+- **ADR 0010 settles five PCA-input decisions**: log σ-equivalent
+  stationarity validated; first-difference + correlation-matrix
+  specification locked; area-weighting cites ADR 0004; K determined by
+  cumulative explained variance ≥ 90 % (capped at K = 5); excluded-date
+  policy is filter-only per
+  [ADR 0009 §5 item 4](docs/adr/0009_h_production_run.md#5-post-run-escalation-thresholds),
+  with the selection-bias finding flagged as a Slice J write-up
+  caveat. Three reversal triggers are named and observable from the
+  same `scripts/check_pca_inputs.py` re-run.
+- **New module** [src/volsurface/dynamics/stationarity.py](src/volsurface/dynamics/stationarity.py)
+  — ADF wrapper + Holm-Bonferroni correction on top of `statsmodels`
+  (already in the dev dep set, no `pyproject.toml` change). Pure
+  functions + frozen dataclasses; tested at
+  [tests/test_dynamics_stationarity.py](tests/test_dynamics_stationarity.py)
+  T1–T5 covering white-noise rejection, random-walk acceptance, Holm
+  step-down behaviour, per-column vectorisation, and immutability.
+- **Slice I (PCA) is unblocked.** Pre-I script
+  [scripts/check_pca_inputs.py](scripts/check_pca_inputs.py) is the
+  canonical re-run mechanism for ADR 0010 Reversal Triggers 1 and 3.
+  `pytest -q -m "not slow and not acceptance"` baseline: 1272 passed
+  (1267 from the H phase 2 baseline + 5 new from Slice pre-I), 157
+  skipped, 16 deselected, 3 xfailed.
+
 ---
 
 ## 6. Common Failure Modes (I have seen all of these)
