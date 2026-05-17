@@ -1194,6 +1194,14 @@ Week 1 is being delivered as thin vertical slices, not one horizontal sweep.
   rotation via `tick_params`. Regenerated PNG via direct
   `_plot_aggregate` call; θ heatmap layout and the other four panels
   untouched.
+- **J1.6 patched** the aggregate plot's θ heatmap y-axis (same root
+  cause as J1.5 — 500 stacked `set_yticklabels` formed a black bar on
+  the heatmap's left side). The heatmap is `imshow` with positional
+  integer y-indexing, so the date-native `mdates` locators don't apply;
+  used `MaxNLocator(nbins=8, integer=True)` + `FuncFormatter` mapping
+  integer-tick → `dates[int(i)].strftime("%Y-%m")` instead. Regenerated
+  PNG; reverted three matplotlib-non-deterministic working-tree SSVI
+  PNG mods (< 10 KB byte delta per file, visually identical to J1).
 - `pytest -q -m "not slow and not acceptance"` baseline: 1289 passed
   (1280 from Slice I + 5 viz tests + 4 plot smoke tests), 157 skipped,
   16 deselected, 3 xfailed.

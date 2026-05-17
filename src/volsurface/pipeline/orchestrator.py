@@ -677,6 +677,7 @@ def _plot_aggregate(aggregate_df: pd.DataFrame, out_path: Path) -> None:
     from matplotlib import colormaps
     from matplotlib.axes import Axes
     from matplotlib.colors import Normalize
+    from matplotlib.ticker import FuncFormatter, MaxNLocator
 
     from volsurface.viz.style import apply_style
 
@@ -746,8 +747,16 @@ def _plot_aggregate(aggregate_df: pd.DataFrame, out_path: Path) -> None:
         norm=norm,
         origin="lower",
     )
-    ax_theta.set_yticks(np.arange(len(dates)))
-    ax_theta.set_yticklabels(date_strs, fontsize=8)
+    # Heatmap uses imshow with positional integer y-indexing, so the date
+    # axis is not date-native (cannot use mdates locators directly as on the
+    # other panels). Same defect as J1.5 x-axis: 500 set_yticklabels stack
+    # into a black bar. Mirror the J1.5 fix via MaxNLocator(~8 bins) +
+    # FuncFormatter mapping integer-tick → date label.
+    ax_theta.yaxis.set_major_locator(MaxNLocator(nbins=8, integer=True))
+    ax_theta.yaxis.set_major_formatter(
+        FuncFormatter(lambda i, _: dates[int(i)].strftime("%Y-%m") if 0 <= i < len(dates) else "")
+    )
+    ax_theta.tick_params(axis="y", labelrotation=0, labelsize=8)
     ax_theta.set_xticks(np.arange(len(theta_pivot.columns)))
     ax_theta.set_xticklabels([f"{t}d" for t in theta_pivot.columns], fontsize=8)
     ax_theta.set_title("θ_T heatmap (date × tenor)")
