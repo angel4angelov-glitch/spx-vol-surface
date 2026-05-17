@@ -672,8 +672,10 @@ def _build_aggregate(date_results: Sequence[DateResult], processed_dir: Path) ->
 
 def _plot_aggregate(aggregate_df: pd.DataFrame, out_path: Path) -> None:
     """Six-panel multi-date summary plot."""
+    import matplotlib.dates as mdates
     import matplotlib.pyplot as plt
     from matplotlib import colormaps
+    from matplotlib.axes import Axes
     from matplotlib.colors import Normalize
 
     from volsurface.viz.style import apply_style
@@ -689,6 +691,19 @@ def _plot_aggregate(aggregate_df: pd.DataFrame, out_path: Path) -> None:
     )
     dates = per_date["date"].tolist()
     date_strs = [d.isoformat() if isinstance(d, date) else str(d) for d in dates]
+    dates_dt = pd.to_datetime(per_date["date"])
+
+    def _apply_date_axis(ax: Axes) -> None:
+        # Quarterly majors + monthly minors keep tick density readable across
+        # a multi-year daily series; without this the 500-day arange used to
+        # drive set_xticks produced an unreadable black bar of overlapping
+        # labels under each panel. Rotation is applied via tick_params (not
+        # plt.setp on get_xticklabels) so that it survives the draw-time tick
+        # regeneration triggered by the new locator.
+        ax.xaxis.set_major_locator(mdates.MonthLocator(bymonth=[1, 4, 7, 10]))
+        ax.xaxis.set_minor_locator(mdates.MonthLocator())
+        ax.xaxis.set_major_formatter(mdates.DateFormatter("%Y-%m"))
+        ax.tick_params(axis="x", rotation=30, labelsize=8)
 
     fig = plt.figure(figsize=(15, 12))
     gs = fig.add_gridspec(3, 3, hspace=0.55, wspace=0.30)
@@ -699,23 +714,19 @@ def _plot_aggregate(aggregate_df: pd.DataFrame, out_path: Path) -> None:
     ax_lee = fig.add_subplot(gs[2, 0:2])
     ax_trig = fig.add_subplot(gs[2, 2])
 
-    x = np.arange(len(per_date))
-    ax_rho.plot(x, per_date["rho"], marker="o", lw=1.4, color="tab:blue")
+    ax_rho.plot(dates_dt, per_date["rho"], marker="o", lw=1.4, color="tab:blue")
     ax_rho.set_title("ρ across dates")
-    ax_rho.set_xticks(x)
-    ax_rho.set_xticklabels(date_strs, rotation=45, ha="right", fontsize=7)
+    _apply_date_axis(ax_rho)
     ax_rho.grid(True, alpha=0.3)
 
-    ax_eta.plot(x, per_date["eta"], marker="o", lw=1.4, color="tab:orange")
+    ax_eta.plot(dates_dt, per_date["eta"], marker="o", lw=1.4, color="tab:orange")
     ax_eta.set_title("η across dates")
-    ax_eta.set_xticks(x)
-    ax_eta.set_xticklabels(date_strs, rotation=45, ha="right", fontsize=7)
+    _apply_date_axis(ax_eta)
     ax_eta.grid(True, alpha=0.3)
 
-    ax_gamma.plot(x, per_date["gamma"], marker="o", lw=1.4, color="tab:green")
+    ax_gamma.plot(dates_dt, per_date["gamma"], marker="o", lw=1.4, color="tab:green")
     ax_gamma.set_title("γ across dates")
-    ax_gamma.set_xticks(x)
-    ax_gamma.set_xticklabels(date_strs, rotation=45, ha="right", fontsize=7)
+    _apply_date_axis(ax_gamma)
     ax_gamma.grid(True, alpha=0.3)
 
     # θ heatmap: rows = date, cols = tenor.
@@ -744,10 +755,9 @@ def _plot_aggregate(aggregate_df: pd.DataFrame, out_path: Path) -> None:
 
     # Max lee_b_worst per date (worst across the six tenors).
     worst = aggregate_df.groupby("date")["lee_b_worst"].max().reindex(dates).to_numpy()
-    ax_lee.bar(x, worst, color="tab:purple", edgecolor="black", lw=0.5)
+    ax_lee.bar(dates_dt, worst, color="tab:purple", edgecolor="black", lw=0.5)
     ax_lee.axhline(2.0, color="black", lw=0.8, ls="--", alpha=0.7, label="Lee bound = 2")
-    ax_lee.set_xticks(x)
-    ax_lee.set_xticklabels(date_strs, rotation=45, ha="right", fontsize=7)
+    _apply_date_axis(ax_lee)
     ax_lee.set_ylabel("max b_worst across tenors")
     ax_lee.set_title("Lee b_worst per date (max across tenors)")
     ax_lee.grid(True, axis="y", alpha=0.3)
@@ -755,9 +765,8 @@ def _plot_aggregate(aggregate_df: pd.DataFrame, out_path: Path) -> None:
 
     trigger_vals = per_date["trigger_2_fired"].astype(int).to_numpy()
     colours = ["tab:red" if v else "tab:green" for v in trigger_vals]
-    ax_trig.bar(x, trigger_vals, color=colours, edgecolor="black", lw=0.5)
-    ax_trig.set_xticks(x)
-    ax_trig.set_xticklabels(date_strs, rotation=45, ha="right", fontsize=7)
+    ax_trig.bar(dates_dt, trigger_vals, color=colours, edgecolor="black", lw=0.5)
+    _apply_date_axis(ax_trig)
     ax_trig.set_yticks([0, 1])
     ax_trig.set_yticklabels(["no", "FIRED"])
     ax_trig.set_title("ADR-0003 trigger-2 per date")

@@ -1186,6 +1186,14 @@ Week 1 is being delivered as thin vertical slices, not one horizontal sweep.
   added to the image (not planned).
 - Slice J2 (README rewrite + 2024-12-31 case study + FX extension + CV
   blurb fill) consumes the six committed PNGs in a separate slice.
+- **J1.5 patched** the aggregate plot's x-axis: replaced
+  `ax.set_xticks(np.arange(500))` (which produced a dense black bar of
+  overlapping date labels under the five non-heatmap panels) with
+  `matplotlib.dates.MonthLocator(bymonth=[1,4,7,10])` quarterly majors +
+  `MonthLocator()` monthly minors + `DateFormatter("%Y-%m")` + 30° label
+  rotation via `tick_params`. Regenerated PNG via direct
+  `_plot_aggregate` call; θ heatmap layout and the other four panels
+  untouched.
 - `pytest -q -m "not slow and not acceptance"` baseline: 1289 passed
   (1280 from Slice I + 5 viz tests + 4 plot smoke tests), 157 skipped,
   16 deselected, 3 xfailed.
