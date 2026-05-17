@@ -1206,6 +1206,51 @@ Week 1 is being delivered as thin vertical slices, not one horizontal sweep.
   (1280 from Slice I + 5 viz tests + 4 plot smoke tests), 157 skipped,
   16 deselected, 3 xfailed.
 
+### Week 9 / 10 status — Slice J2: documentation + CV-blurb fill
+
+- **Verdict READY for outreach (R09).** The public face of the project
+  is now anchored to [README.md](README.md) (1–2 page front page with
+  the 2024-12-31 SSVI hero figure and the PCA headline result),
+  [docs/case_study.md](docs/case_study.md) (4–6 pages, 9 sections, 4
+  embedded plots from [docs/figures/](docs/figures/)), and
+  [docs/fx_extension.md](docs/fx_extension.md) (1–2 pages,
+  VFX-structuring pitch). The case study leads with the PC2/PC3
+  inversion finding (Level / Term / Skew on this window, not
+  Level / Skew / Term) rather than burying it — the two-driver
+  explanation (calm-vol H window + 18-cell sub-grid asymmetry) is the
+  load-bearing engineering callout in §6.
+- **CV blurb at `~/Desktop/CV Projects/vol-surface-construction.md`**
+  has zero remaining `TBD` placeholders (verified via
+  `grep -c TBD`). Headline numbers double-checked via verification-loop
+  pass-2 against on-disk parquets before they landed: 2024-12-31 SSVI
+  ρ = −0.617 / η = 1.285 / γ = 0.489 (per-date parquet and H aggregate
+  agree); 500/386 attempted/clean dates; 22.8 % trigger-2 rate
+  (within ADR 0009 RT-1 25 % threshold); K = 2 at 94.0 % cumulative
+  EVR (PC1 84.6 % + PC2 9.3 %); 1,289 passing tests; 10 ADRs;
+  24 source modules + 18 test files. PCA eigh-vs-SVD machine-precision
+  cross-check numbers (6.6e-18 / 2.1e-10) included in the Variant D
+  outcome bullets.
+- **Notebook walkthrough: skipped.** A standalone Jupyter walkthrough
+  was scoped at > 1 hour to build, debug, and validate against the
+  visual-output check that J1 already provides; the existing scripts
+  (`scripts/fetch_wrds.py`, `scripts/run_pipeline.py`,
+  `scripts/run_pca.py`, `scripts/plot_ssvi_surface.py`) cover the
+  end-to-end reproduction path documented in the README's
+  Reproducibility section. `notebooks/.gitkeep` retained as a slot for
+  a future J2.5 if outreach indicates an interactive walkthrough would
+  add value.
+- **Public-readiness pass clean.** `grep -rn "TODO\|FIXME\|XXX" src/
+  scripts/ tests/` returns zero hits. `.gitignore` continues to exclude
+  raw / interim / processed data and per-machine secrets; all six PNGs
+  in `docs/figures/` are git-tracked. PROJECT.md is left as the
+  internal log; the public README points to it explicitly as "internal
+  project brief" so readers know the boundary.
+- **Repository status: public-ready as of 2026-05-17.**
+- **Next slice (R09): outreach to Emcore / VFX with the live links.**
+  An optional J2.5 (Plotly + GIF + GitHub Pages interactive viz) is
+  flagged but not started — gated on whether outreach indicates
+  interactive viz is the load-bearing missing artefact.
+
 ---
 
 ## 6. Common Failure Modes (I have seen all of these)
