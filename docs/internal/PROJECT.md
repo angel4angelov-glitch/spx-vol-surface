@@ -1253,6 +1253,24 @@ Week 1 is being delivered as thin vertical slices, not one horizontal sweep.
   flagged but not started — gated on whether outreach indicates
   interactive viz is the load-bearing missing artefact.
 
+### Week 10 status: Slice K2 (public prose rewrite)
+
+K1 landed the structural hardening (license, gitignore for internal
+docs, CI, broken README link surfaced). K2 rewrites the four
+public-facing files to a strict blunt-and-concise style guide. Zero em
+dashes across README, case study, FX extension, and CV blurb (115
+removed). Word counts: README 771 to ~410, case study 2,860 to ~2,490,
+FX extension 1,183 to ~870. PC2/PC3 inversion stays surfaced in case
+study §6 with both drivers (calm-vol window, sub-grid asymmetry).
+Sufficient-vs-necessary truth table stays in §4. All numeric claims
+re-verified against on-disk parquets via verification-loop pass-2:
+2024-12-31 SSVI tuple (-0.617 / 1.285 / 0.489), 386 clean dates, K = 2
+at 94.0%, 22.8% trigger-2 rate, 98.2% σ-floor co-occurrence, 1,289
+passing tests, 10 ADRs. Broken README PROJECT.md link removed. No
+source code changes; `git diff --stat src/ tests/ scripts/` empty.
+Repo prose-ready for public push. v1.0.0 tag and `gh repo create`
+follow in main chat.
+
 ---
 
 ## 6. Common Failure Modes (I have seen all of these)
