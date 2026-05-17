@@ -1,3 +1,5 @@
+> Internal slice-by-slice log. Public narrative: [../case_study.md](../case_study.md).
+
 # Implied Volatility Surface Construction, Diagnostics, and Decomposition
 
 > **Project framing**: this is a *portfolio project* by Angel Angelov, building independently against Emcore Asset Management's publicly-listed brief. Not a formal job application. Cold outreach to Emcore happens after substantial work is done — see [tasks/R09.md](tasks/R09.md). Read [RESEARCH.md](RESEARCH.md) before starting Week 1; there is a Phase 0 (literature, OSS, decisions) that precedes coding.

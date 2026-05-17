@@ -49,7 +49,20 @@ logs/
 .vscode/
 .idea/
 .DS_Store
+._*
 Thumbs.db
+*.swp
+*.swo
+
+# Python build / tox
+*.egg-info/
+.tox/
+
+# Internal-only docs (not part of the public repo)
+tasks/
+FEEDBACK.md
+WORKFLOW.md
+RESEARCH.md
 
 # Local Claude Code config — per-machine, includes session transcripts (project-scoped MCP stays tracked via .mcp.json)
 .claude/
